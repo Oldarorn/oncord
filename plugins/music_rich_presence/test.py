@@ -72,13 +72,13 @@ class Endless(io.BytesIO):
         return b"[" + b" " * (size - 1)
 
 
-real_open, plugin_tools.urllib.request.urlopen = plugin_tools.urllib.request.urlopen, lambda *a, **k: Endless()
+real_open, plugin_tools.web.open_url = plugin_tools.web.open_url, lambda *a, **k: Endless()
 try:
     m.fetch("https://x.example/")
     raise AssertionError("cut off JSON was read")
 except ValueError:
     pass
-plugin_tools.urllib.request.urlopen = real_open
+plugin_tools.web.open_url = real_open
 
 m.fetch = fake_fetch
 m.api = fake_api
@@ -148,8 +148,11 @@ def sharing(status):
     m.clock.on_dispatch("USER_SETTINGS_PROTO_UPDATE", d)
 
 
+sent = dict(m.state["activity"])
+
+
 def shown(status="online"):
-    p = {"status": status, "activities": [{"application_id": APP, "name": "old"}]}
+    p = {"status": status, "activities": [dict(sent)]}
     oncord.apply_send(3, p)
     n = len(fetched)
     m.tick()
@@ -229,9 +232,10 @@ answers["ws.audioscrobbler.com"] = {
     "recenttracks": {"track": [{"name": "x", "artist": {"#text": "y"}, "album": {"#text": ""}}]}
 }
 n = len(resent)
+old = dict(m.state["activity"])
 m.tick()
 assert m.state["activity"] is None and len(resent) == n + 1
-pres = {"status": "online", "activities": [{"application_id": APP, "name": "old"}]}
+pres = {"status": "online", "activities": [old]}
 assert oncord.apply_send(3, pres) is not False and pres["activities"] == []
 
 import urllib.error
@@ -256,6 +260,22 @@ answers["ws.audioscrobbler.com"] = down
 m.tick()
 assert m.state["activity"] is None and len(notes) == n + 1
 
+answers["ws.audioscrobbler.com"] = NOW
+m.tick()
+for ends in (down, {"recenttracks": {"track": []}}):
+    answers["ws.audioscrobbler.com"] = down
+    m.tick()
+    assert m.state["activity"]["details"] == "Lucid Dreams", "one look without an answer"
+    answers["ws.audioscrobbler.com"] = ends
+    m.tick()
+    assert m.state["activity"] is None, "the second one, or nothing plays"
+    answers["ws.audioscrobbler.com"] = NOW
+    m.tick()
+answers["ws.audioscrobbler.com"] = down
+set_setting(N, "username", "someone")
+m.tick()
+assert m.state["activity"] is None, "the song is from another account"
+set_setting(N, "username", "orqz")
 answers["ws.audioscrobbler.com"] = NOW
 NOW["recenttracks"]["track"][0]["image"][1]["#text"] = (
     "https://lastfm.freetls.fastly.net/i/u/174s/" + m.LASTFM_NO_ART + ".png"
@@ -305,6 +325,15 @@ answers["musicbrainz.org"] = {"recordings": []}
 m.tick()
 a = m.state["activity"]
 assert any("musicbrainz.org" in u for u in fetched[-3:])
+info = answers["api.listenbrainz.org"]["payload"]["listens"][0]["track_metadata"]
+info["track_name"], answers["musicbrainz.org"] = "Not Known", down
+m.tick()
+n = sum("musicbrainz.org" in u for u in fetched)
+m.tick()
+assert n and sum("musicbrainz.org" in u for u in fetched) == n, "asked again while it's down"
+for i in range(1000):
+    m.cached(f"song {i}", lambda: 1)
+assert len(m._cache) <= 500
 assert a["assets"]["large_image"].startswith("mp:external/")
 
 answers["api.listenbrainz.org"] = {"payload": {"listens": []}}

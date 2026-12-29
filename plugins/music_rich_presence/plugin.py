@@ -74,7 +74,7 @@ YT_HOSTS = {
 
 def youtube_id(link):
     """watch?v=, youtu.be/, embed/, live/, v/"""
-    if not link:
+    if not link or not isinstance(link, str):
         return None
     try:
         u = urllib.parse.urlsplit(link if "//" in link else "//" + link)
@@ -234,7 +234,7 @@ SETTINGS = define_settings(
         "missingArt": {
             "type": "select",
             "label": "Without a cover",
-            "description": "What shows when a song has no cover",
+            "description": "Uses lastfm-large, listenbrainz-large or placeholder, uploaded to your application",
             "default": "logo",
             "options": [
                 ("logo", "The logo of Last.fm or ListenBrainz"),
@@ -244,7 +244,7 @@ SETTINGS = define_settings(
         "showLogo": {
             "type": "bool",
             "label": "Service logo",
-            "description": "Shows the logo of Last.fm or ListenBrainz in the corner of the cover",
+            "description": "Adds lastfm-small or listenbrainz-small, uploaded to your application, to the cover",
             "default": True,
         },
         "showProgress": {
@@ -328,8 +328,9 @@ state = {"activity": None, "thread": None, "reader": None}
 _assets = Recent(500)  # (application id, URL or name) -> asset id
 _failed = Recent(500)  # the same, "caa:<id>" for a cover, or a song looked up -> when it may be asked for again
 _covers = Recent(500)  # (artist, title, album) -> a link to its cover, or ""
-_shown = Recent(20)  # signature() of what was shown
-_cache = {}  # key -> (time, value)
+_shown = Recent(20)  # signature() of what was shown -> the application it was sent with
+_cache = Recent(500)  # key -> (time, value)
+_site = {"song": None, "of": None}  # what the site said last, for one look without an answer; whose it is
 _told = {"why": None}  # the reason last shown, so it's said once
 _lock = threading.Lock()
 _wake = threading.Event()
@@ -366,7 +367,16 @@ def note_failure(key, for_good=True):
     _failed[key] = time.monotonic() + (GONE if for_good else NO_ANSWER)
 
 
+def refused(e):
+    """Is this error the site's answer, and not that there was none?"""
+    return answered(e.code if isinstance(e, urllib.error.HTTPError) else 0 if isinstance(e, OSError) else 200)
+
+
 class KeyRefused(Exception):
+    pass
+
+
+class NoAnswer(Exception):
     pass
 
 
@@ -375,7 +385,7 @@ def lastfm_url(path):
 
 
 def lastfm_track():
-    """The track playing now, or None. KeyRefused when the API key is turned down."""
+    """The track playing now, or None. KeyRefused when the API key is turned down, NoAnswer when the site doesn't say."""
     s = SETTINGS.store
     q = urllib.parse.urlencode(
         {
@@ -395,9 +405,9 @@ def lastfm_track():
             body = {}
         if e.code == 403 and body.get("error") in (10, 26):  # invalid / suspended key
             raise KeyRefused(body.get("message") or "invalid API key") from e
-        return None
-    except FAILURES:
-        return None
+        raise NoAnswer from e
+    except FAILURES as e:
+        raise NoAnswer from e
     if data.get("error") in (10, 26):
         raise KeyRefused(data.get("message") or "invalid API key")
     if data.get("error"):
@@ -438,18 +448,17 @@ def youtube_thumb(origin):
 
 def cover_art(release, group, origin):
     for mbid, path in ((release, "/release/"), (group, "/release-group/")):
-        if not mbid or failed("caa:" + mbid):
+        if not isinstance(mbid, str) or not re.fullmatch(r"[\w-]+", mbid) or failed("caa:" + mbid):
             continue
         try:
             url = cached(
                 "caa:" + mbid,
                 lambda url="https://coverartarchive.org" + path + mbid: fetch(url)["images"][0]["thumbnails"]["large"],
             )
-            if url:
+            if url and isinstance(url, str):
                 return url
         except (*FAILURES, LookupError, TypeError) as e:  # mostly a 404: no cover there
-            code = e.code if isinstance(e, urllib.error.HTTPError) else 0 if isinstance(e, OSError) else 200
-            note_failure("caa:" + mbid, answered(code))
+            note_failure("caa:" + mbid, refused(e))
             continue
         note_failure("caa:" + mbid)
     return youtube_thumb(origin)
@@ -471,6 +480,8 @@ def lb_urls(info, track, artist, release_name):
     q = " AND ".join(terms)  # MusicBrainz search (Lucene syntax)
     queries = (["isrc:" + info["isrc"]] if info.get("isrc") else []) + [q]
     for query in queries:
+        if failed("mb:" + query):
+            continue
 
         def lookup(query=query):
             data = fetch("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=1&query=" + urllib.parse.quote(query))
@@ -478,7 +489,8 @@ def lb_urls(info, track, artist, release_name):
 
         try:
             meta = cached("mb:" + query, lookup)
-        except FAILURES:
+        except FAILURES as e:
+            note_failure("mb:" + query, refused(e))
             meta = None
         if not meta:
             continue
@@ -504,8 +516,8 @@ def listenbrainz_track():
     s = SETTINGS.store
     try:
         data = fetch(lb_api(f"/1/user/{urllib.parse.quote(s.username)}/playing-now"))
-    except FAILURES:
-        return None
+    except FAILURES as e:
+        raise NoAnswer from e
     listens = (data.get("payload") or {}).get("listens") or []
     d = listens[0] if listens else None
     if not d or not d.get("playing_now") or not d.get("track_metadata"):
@@ -524,7 +536,7 @@ def listenbrainz_track():
 
 def bare(text):
     """A title or name to compare: no accents, signs, brackets or guests."""
-    text = unicodedata.normalize("NFKD", text).casefold()
+    text = unicodedata.normalize("NFKD", text[: music_apps.LONGEST]).casefold()
     short = re.sub(r"[(\[].*?[)\]]|\b(feat|ft)\b.*", " ", text)
     return re.sub(r"[\W_]+", "", short) or re.sub(r"\s+", "", text)
 
@@ -535,7 +547,7 @@ def found_cover(results, p):
     same = []
     for r in results:
         by = bare(str(r.get("artistName") or ""))
-        if r.get("artworkUrl100") and bare(str(r.get("trackName") or "")) == title and by:
+        if isinstance(r.get("artworkUrl100"), str) and bare(str(r.get("trackName") or "")) == title and by:
             if by in artist or artist in by:
                 same.append(r)
     same.sort(key=lambda r: not album or bare(str(r.get("collectionName") or "")) != album)
@@ -553,7 +565,7 @@ def look_up(p):
         results = [r for r in answer.get("results") or [] if isinstance(r, dict)]
     except (OSError, ValueError, AttributeError) as e:
         log.info("Music Activity: no answer from the cover search (%s)", what(e))
-        _failed[key] = time.monotonic() + NO_ANSWER
+        note_failure(key, False)
         return ""
     _covers[key] = found_cover(results, p)
     return _covers[key]
@@ -581,6 +593,26 @@ def public_picture(link):
         return ""
     u = urllib.parse.urlsplit(link)
     return "" if u.query or u.username or u.password else link
+
+
+# What a site's links need of their query. The rest can be a private playlist, or say who shared it.
+LINK_NEEDS = {"music.youtube.com": ("v",), "music.apple.com": ("i",), "music.amazon.com": ("trackAsin",)}
+
+
+def public_link(link):
+    """The song's page on one of SITES, or None. Without anything that is only for you."""
+    host = host_of(link)
+    if host not in SITES:
+        return None
+    u = urllib.parse.urlsplit(link)
+    if "@" in u.netloc or ":" in u.netloc:  # a login, or another server on the same computer
+        return None
+    # soundcloud.com/<user>/<song>/s-<secret>: whoever has the link can play the private song
+    if host == "soundcloud.com" and any(part.startswith("s-") for part in u.path.split("/")[3:]):
+        return None
+    asked = urllib.parse.parse_qs(u.query)
+    query = {k: asked[k][0] for k in LINK_NEEDS.get(host, ()) if re.fullmatch(r"[\w-]+", asked.get(k, [""])[0], re.A)}
+    return urllib.parse.urlunsplit(("https", host, u.path, urllib.parse.urlencode(query), ""))
 
 
 def cover_link(p):
@@ -716,7 +748,7 @@ def take_in(players):
         "album": p["album"] if bare(p["album"]) != bare(p["title"]) else "",
         "serviceName": p["name"],
         "imageURL": cover_link(p),
-        "trackURL": p.get("url") if host_of(p.get("url")) in SITES else None,
+        "trackURL": public_link(p.get("url")),
         "paused": not p["playing"],
     }
     if start is not None:
@@ -926,11 +958,16 @@ def tell(why):
 
 
 def site_song():
-    """The song a site says you're playing, or None."""
+    """The song a site says you're playing, or None. One look without an answer doesn't take it away."""
     why, song = missing(), None
+    of = SETTINGS.store.source, SETTINGS.store.username
+    before = _site["song"] if _site["of"] == of else None
+    _site.update(song=None, of=of)
     if not why:
         try:
-            song = lastfm_track() if SETTINGS.store.source == "lastfm" else listenbrainz_track()
+            song = _site["song"] = lastfm_track() if SETTINGS.store.source == "lastfm" else listenbrainz_track()
+        except NoAnswer:
+            song = before
         except KeyRefused as e:
             why = f"Last.fm refused the API key ({e})"
     tell(why)
@@ -973,11 +1010,13 @@ def tick():
     on_computer, wanted = SETTINGS.store.source == COMPUTER, anyone_may_show()
     if not (on_computer and wanted):
         close_reader()
+    if on_computer or not wanted:
+        _site["song"] = None
     if wanted:
         song, pause = computer_song() if on_computer else (site_song(), INTERVAL)
     activity = build_activity(song) if song else None
     if activity:
-        _shown[signature(activity)] = True
+        _shown[signature(activity)] = activity["application_id"]
     old, state["activity"] = state["activity"], activity
     if activity != old:
         resend_presence()
@@ -1010,13 +1049,14 @@ def ensure_thread():
 
 
 def signature(a):
-    return a.get("name"), a.get("type"), a.get("details")
+    return a.get("name"), a.get("type"), a.get("details"), a.get("state")
 
 
 def ours(a):
-    """Also when it comes back from Discord. Its own Spotify activity can read the same, but has a party."""
-    app = app_id()  # without one it's "0", which CustomRPC sends too
-    return (bool(app) and a.get("application_id") == app) or (not a.get("party") and signature(a) in _shown)
+    """Also when it comes back from Discord. An application alone says nothing, as CustomRPC can use the same one.
+    Discord's own Spotify activity can read the same, but has a party."""
+    app = _shown.get(signature(a))
+    return app is not None and not a.get("party") and a.get("application_id") in (None, app)
 
 
 def hidden(own):

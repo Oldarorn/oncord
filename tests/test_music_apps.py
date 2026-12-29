@@ -6,6 +6,7 @@ import json
 import socket
 import struct
 import threading
+from unittest.mock import patch
 
 import parity_common  # noqa: F401  (loads oncord with temp folders)
 
@@ -47,6 +48,19 @@ def test_which_app():
     for app, name in names.items():
         assert m.name_app(player(id=app, url=""))["name"] == name, app
     assert m.known_app("compdf.exe") is None, "mpd is a word of its own"
+    browsers = {
+        "librewolf.instance_1_22": "LibreWolf",
+        "zen.exe": "Zen Browser",
+        "app.zen_browser.zen": "Zen Browser",
+        "floorp.exe": "Floorp",
+        "waterfox": "Waterfox",
+        "company.thebrowser.Arc": "Arc",
+        "com.apple.Safari": "Safari",
+    }
+    for app, name in browsers.items():
+        assert m.OTHER_APPS.get(m.known_app(app)) == name, app
+    for app in ("Frozen.exe", "zenith.exe", "search.exe", "Monarch"):
+        assert m.known_app(app) not in ("zen", "arc"), app
     assert m.name_app(player(id="308046B0AF4A39CB", url=""))["name"] == "Firefox"
     assert m.name_app(player(id="music.youtube.com-1A2B_x!App", url=""))["name"] == "YouTube Music"
 
@@ -113,11 +127,11 @@ PROPS = {"PlaybackStatus": ("s", "Playing"), "Position": ("x", 5_000_000), "Meta
 class FakeBus(m.Bus):
     """A bus at the other end of a socket pair, which answers in the given byte order."""
 
-    def __init__(self, order):
+    def __init__(self, order, answers=None):
         self.sock, there = socket.socketpair()
         self.sock.settimeout(5)
         self.serial = 0
-        answers = [
+        answers = answers or [
             message(order, 2, 1, "as", [m.MPRIS + "player", m.MPRIS + "playerctld", "org.other"]),
             message(order, 4, 0) + message(order, 2, 2, "a{sv}", PROPS),  # a signal comes in between
             message(order, 3, 3, "s", "no Identity"),
@@ -144,6 +158,37 @@ def test_mpris():
     assert m.from_mpris("spotify", "", ad) is None
     assert m.from_mpris("x", "", {"PlaybackStatus": "Stopped", "Metadata": {}}) is None
     assert m.from_mpris("x", "", {"PlaybackStatus": "Playing"}) is None
+
+
+def test_broken_player():
+    nothing = m.Values(struct.pack("<I", 8) + b"\0" * 12, "<")
+    reading = threading.Thread(target=lambda: raised.append(fails(lambda: nothing.read("a()"))), daemon=True)
+    raised = []
+    reading.start()
+    reading.join(5)
+    assert raised == [True], "it never ended"
+
+    # an answer that can't be read is that player's fault, and the others still count
+    bad = message("<", 2, 2, "aau", [[1, 2]]).replace(b"\x03aau", b"\x03a()")
+    bus = FakeBus("<", [bad, message("<", 2, 3, "as", ["next"])])
+    bus.serial = 1
+    assert not bus.ask("a.b", "/a", "a.b", "GetAll") and bus.ask("a.b", "/a", "a.b", "GetAll") == [["next"]]
+
+
+def test_strange_values():
+    song = {"PlaybackStatus": "Playing", "Metadata": {"xesam:title": "A", "mpris:length": float("inf")}}
+    p = m.from_mpris("x", "X", {**song, "Position": float("nan")})
+    assert p["position"] is None and p["duration"] is None and p["title"] == "A"
+    long = m.tidy({**p, "title": "a " * 100_000})
+    assert len(long["title"]) <= m.LONGEST
+
+
+def fails(call):
+    try:
+        call()
+    except ValueError:
+        return True
+    return False
 
 
 # Windows and macOS
@@ -174,6 +219,39 @@ def test_mac_lines():
     assert p["url"] == "" and p["duration"] is None and m.from_mac("") == []
     logged.clear()
     assert m.from_mac('[{"error": "-1743"}]') == [] and "-1743" in logged[-1]
+
+
+def test_mac_fails():
+    reader, run = m.Mac.__new__(m.Mac), m.subprocess.run
+    m.subprocess.run = lambda *a, **k: m.subprocess.CompletedProcess(a, 1, stdout="", stderr="Secret Song: error")
+    try:
+        reader.read()
+    except ConnectionError as e:
+        assert "1" in str(e) and "Secret" not in str(e)
+    else:
+        raise AssertionError("a failure read as: nothing plays")
+    finally:
+        m.subprocess.run = run
+
+
+def test_windows_program():
+    """Only Windows' own PowerShell, never one from the current folder."""
+    started = []
+
+    def popen(cmd, **_more):
+        started.append(cmd[0])
+        raise FileNotFoundError(cmd[0])
+
+    with (
+        patch.object(m.subprocess, "Popen", popen),
+        patch("shutil.which", lambda name: "C:/here/powershell.exe"),
+        patch.dict(m.os.environ, SystemRoot="C:/nowhere"),
+    ):
+        try:
+            m.Windows()
+        except (OSError, AttributeError) as e:
+            assert not isinstance(e, AttributeError), e
+    assert len(started) == 1 and started[0].startswith("C:/nowhere"), started
 
 
 if __name__ == "__main__":

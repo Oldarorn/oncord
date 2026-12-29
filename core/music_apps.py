@@ -10,10 +10,10 @@ right, if not now. Logs name apps but never songs, as people post their logs."""
 import base64
 import binascii
 import json
+import math
 import os
 import queue
 import re
-import shutil
 import socket
 import struct
 import subprocess
@@ -85,18 +85,36 @@ MUSIC_APPS = {
     "ytmdesktop": "YouTube Music",
     "zunemusic": "Media Player",
 }
-# Never shown, as they also play what isn't music.
+# They also play what isn't music, so only a tab on one of SITES is shown.
 OTHER_APPS = {
+    "arc": "Arc",
     "brave": "Brave",
     "chrome": "Chrome",
     "chromium": "Chromium",
+    "duckduckgo": "DuckDuckGo",
+    "epiphany": "GNOME Web",
+    "falkon": "Falkon",
     "308046b0af4a39cb": "Firefox",  # what Windows calls it
     "firefox": "Firefox",
+    "floorp": "Floorp",
+    "icecat": "IceCat",
+    "konqueror": "Konqueror",
+    "librewolf": "LibreWolf",
+    "microsoftedge": "Edge",
     "mpv": "mpv",
     "msedge": "Edge",
+    "mullvadbrowser": "Mullvad Browser",
     "opera": "Opera",
+    "palemoon": "Pale Moon",
+    "qutebrowser": "qutebrowser",
+    "safari": "Safari",
+    "thorium": "Thorium",
+    "torbrowser": "Tor Browser",
     "vivaldi": "Vivaldi",
     "vlc": "VLC",
+    "waterfox": "Waterfox",
+    "yandexbrowser": "Yandex Browser",
+    "zen": "Zen Browser",
 }
 APPS = MUSIC_APPS | OTHER_APPS
 SHORT = 4
@@ -148,6 +166,7 @@ def name_app(player):
     return dict(player, name=APPS.get(key) or player.get("name") or plain_name(player["id"]), music=key in MUSIC_APPS)
 
 
+LONGEST = 500  # characters of a title or a name
 NOT_SONGS = {"advertisement", "connecting...", "connecting…", "not playing"}
 
 
@@ -155,7 +174,7 @@ def tidy(player):
     """The player with its song's texts put right, or None if it isn't playing a song."""
     p = dict(player)
     for key in ("title", "artist", "album"):
-        p[key] = " ".join(str(p.get(key) or "").split())
+        p[key] = " ".join(str(p.get(key) or "")[:LONGEST].split())
     if not p["title"] or p["title"].lower() in NOT_SONGS:
         return None
     if p["name"] == "Spotify" and not p["artist"] and p["title"].lower() == "spotify":  # between two songs, or an ad
@@ -273,10 +292,12 @@ class Bus:
         head += self._take(fields + -fields % 8)
         body = self._take(size)
         self.half = False
-        known = dict(Values(head, order, 12).read("a(yv)"))
-        if kind != 2:
-            return kind, known.get(5), []
-        return kind, known.get(5), Values(body, order).all(known.get(8, ""))
+        known = {}
+        try:
+            known = dict(Values(head, order, 12).read("a(yv)"))
+            return kind, known.get(5), Values(body, order).all(known.get(8, "")) if kind == 2 else []
+        except (ValueError, TypeError, IndexError, struct.error):  # a broken player: as if it answered with an error
+            return 3, known.get(5), []
 
 
 class Values:
@@ -346,7 +367,10 @@ class Values:
                 self.at = end
                 return self.data[end - size : end]
             while self.at < end:
+                before = self.at
                 out.append(self.read(inner, depth + 1))
+                if self.at == before:
+                    raise ValueError("a list of nothing")
             return dict(out) if inner[0] == "{" else out
         if c in "({":
             self._align(8)
@@ -367,7 +391,7 @@ def text_of(value):
 
 
 def number_of(value):
-    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) else None
 
 
 def from_mpris(app_id, name, props):
@@ -516,8 +540,6 @@ class Windows:
     def __init__(self):
         root = os.environ.get("SystemRoot", r"C:\Windows")
         shell = os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-        if not os.path.exists(shell):
-            shell = shutil.which("powershell") or shell
         self.process = subprocess.Popen(
             [shell, "-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT],
             stdin=subprocess.DEVNULL,
@@ -599,6 +621,8 @@ class Mac:
                 capture_output=True,
                 timeout=60,  # the first time, macOS' question is open
             )
+            if done.returncode:  # what it wrote can name a song
+                raise ConnectionError(f"osascript ended with {done.returncode}")
             return from_mac(done.stdout.decode("utf-8", "replace").strip())
         except (subprocess.TimeoutExpired, ValueError, AttributeError) as e:
             raise ConnectionError("Music and Spotify couldn't be asked") from e

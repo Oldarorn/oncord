@@ -424,4 +424,27 @@ if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_") and callable(test):
             test()
-    print("MusicRichPresence, this computer ok")
+    # a song's link never carries what is only for you
+YT, AM = "https://music.youtube.com/watch", "https://music.apple.com/us/album/x/1"
+for link, want in {
+    "https://soundcloud.com/me/demo/s-SECRET": None,
+    "https://soundcloud.com/me/sets/list/s-SECRET?in=x": None,
+    "https://soundcloud.com/me/s-song?in=me/sets/x&secret_token=s-1#t=1": "https://soundcloud.com/me/s-song",
+    "https://user:password@soundcloud.com/me/demo": None,
+    "https://me@open.spotify.com/track/1": None,
+    "https://soundcloud.com:8443/me/demo": None,
+    "https://open.spotify.com/track/1?si=abc": "https://open.spotify.com/track/1",
+    f"{YT}?v=abc-1_D&list=PRIVATE&si=x": f"{YT}?v=abc-1_D",
+    f"{YT}?v=a%20b": YT,
+    f"{AM}?i=22&at=me": f"{AM}?i=22",
+    "https://music.amazon.com/albums/B1?trackAsin=B2&ref=x": "https://music.amazon.com/albums/B1?trackAsin=B2",
+    "http://soundcloud.com/me/demo": None,
+    "https://example.com/x": None,
+    "https://[": None,
+    "": None,
+    None: None,
+}.items():
+    seen = [m.take_in([player(name="Spotify", title=f"Link {link}", url=link)]) for _ in range(2)]
+    got = seen[1]["trackURL"]
+    assert got == want, (link, got)
+print("MusicRichPresence, this computer ok")

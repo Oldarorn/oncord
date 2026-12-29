@@ -9,9 +9,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
 import check_native
-from native_c import NATIVE, defines, function, run
+from native_c import NATIVE, defines, function, run, struct
 
-SRC = (NATIVE.parent.parent / "plugins" / "oneko" / "native.c").read_text(encoding="utf-8")
+SRC = (NATIVE / "follower.h").read_text(encoding="utf-8")
 
 
 def frames():
@@ -45,6 +45,10 @@ def test_native_oneko():
     %(frames)s
     static const char onk_keys[] = "owsp";
     struct onk_cat { float x, y; int frame, left; int running, placed; long long still; };
+    enum { ONK_WHITE };
+    %(look)s
+    %(usual)s
+    %(sizes)s
     %(spot)s
     %(sqrt)s
     %(step)s
@@ -71,20 +75,20 @@ def test_native_oneko():
         struct onk_cat c = {0};
         long long t = 1000;
         float tx, ty;
-        printf("%%d\n", onk_step(&c, 300, 200, t));                  /* appears by the pointer */
-        onk_spot(300, 200, &tx, &ty);
+        printf("%%d\n", onk_step(&c, &onk_usual, 300, 200, t));                  /* appears by the pointer */
+        onk_spot(&onk_usual, 300, 200, &tx, &ty);
         printf("%%d %%d %%d\n", c.x == tx && c.y == ty, c.frame, c.running);
-        printf("%%d\n", onk_step(&c, 310, 205, t += 80));           /* a small move: stays */
+        printf("%%d\n", onk_step(&c, &onk_usual, 310, 205, t += 80));           /* a small move: stays */
         int steps = 0, changed = 0, left = 0;
-        onk_step(&c, 100, 200, t += 80);                            /* far to the left: runs */
-        while (c.running && steps < 200) { changed += onk_step(&c, 100, 200, t += 80); steps++; left |= c.left; }
-        onk_spot(100, 200, &tx, &ty);
+        onk_step(&c, &onk_usual, 100, 200, t += 80);                            /* far to the left: runs */
+        while (c.running && steps < 200) { changed += onk_step(&c, &onk_usual, 100, 200, t += 80); steps++; left |= c.left; }
+        onk_spot(&onk_usual, 100, 200, &tx, &ty);
         printf("%%d %%d %%d %%d\n", steps > 20 && steps < 40, changed == steps, left, c.frame);
         printf("%%d\n", c.x == tx && c.y == ty);
-        printf("%%d\n", onk_step(&c, 100, 200, t += 7000));         /* not yet asleep */
-        { int r = onk_step(&c, 100, 200, t += 1000); printf("%%d %%d\n", r, c.frame); }   /* asleep */
-        printf("%%d\n", onk_step(&c, 100, 200, t += 60000));        /* asleep: no redraws */
-        onk_step(&c, 500, 200, t += 80);
+        printf("%%d\n", onk_step(&c, &onk_usual, 100, 200, t += 7000));         /* not yet asleep */
+        { int r = onk_step(&c, &onk_usual, 100, 200, t += 1000); printf("%%d %%d\n", r, c.frame); }   /* asleep */
+        printf("%%d\n", onk_step(&c, &onk_usual, 100, 200, t += 60000));        /* asleep: no redraws */
+        onk_step(&c, &onk_usual, 500, 200, t += 80);
         printf("%%d %%d\n", c.running, c.left);                     /* wakes, runs right */
         for (int f = 0; f < ONK_NFRAMES; f++) { picture(f, 0); picture(f, 1); }
         return 0;
@@ -92,8 +96,11 @@ def test_native_oneko():
     """
     m = re.search(r"static const char \*const onk_frames\[ONK_NFRAMES\]\[ONK_H\] = \{.*?\n\};", SRC, re.S)
     code = HARNESS % {
-        "defs": defines(SRC, "ONK_W", "ONK_H", "ONK_PX", "ONK_STRIDE", "ONK_WAKE", "ONK_NAP_MS"),
+        "defs": defines(SRC, "ONK_W", "ONK_H", "ONK_PICTURE", "ONK_WAKE", "ONK_NAP_MS"),
         "frames": m.group(0),
+        "look": struct(SRC, "onk_look"),
+        "usual": re.search(r"^static .*onk_usual = .*$", SRC, re.M).group(0),
+        "sizes": function(SRC, "onk_width") + "\n" + function(SRC, "onk_height"),
         "spot": function(SRC, "onk_spot"),
         "sqrt": function(SRC, "onk_sqrt"),
         "step": function(SRC, "onk_step"),
@@ -125,11 +132,12 @@ def test_native_oneko():
     typedef void (*ov_list_cb)(struct ov_vec *v, void *window, void **cx);
     static ov_list_cb ov_list_cbs[OV_MAX_CBS];
     static int ov_nlist, calls;
+    static size_t ov_theirs;
     static void *orig(void *sret, void *a, void *b, uintptr_t scope, void *window, void **cx) {
         (void)a; (void)b; (void)scope; (void)window; (void)cx; ((struct ov_vec *)sret)->len = 1; return sret;
     }
     static void *(*ov_orig)(void *, void *, void *, uintptr_t, void *, void **) = orig;
-    static void cb(struct ov_vec *v, void *window, void **cx) { (void)cx; calls += v->len == 1 && window == (void *)0x77; }
+    static void cb(struct ov_vec *v, void *window, void **cx) { (void)cx; calls += v->len++ == (size_t)calls + 1 && ov_theirs == 1 && window == (void *)0x77; }
     %(hook)s
     int main(void) {
         struct ov_vec v = {0};
@@ -176,6 +184,45 @@ def test_native_oneko():
         }
     )
     assert out.splitlines() == ["40 0 0", "80 1 0", "130 1 1"], out
+
+    # Windows and macOS: a timer that is early by our clock is set again, else the cat would stop
+    timer = r"""
+    #include <stdint.h>
+    #include <stdio.h>
+    #define ms_abi unused
+    typedef void *HWND_;
+    typedef void (*rd_tick_fn)(void);
+    static long long now_ms;
+    static long long oncord_now_ms(void) { return now_ms; }
+    %(defs)s
+    static struct { rd_tick_fn fn; long long at; } rd_later[RD_MAX_AFTER];
+    static int timers, killed, a;
+    static __attribute__((unused)) int _dispatch_main_q;
+    static long long due;
+    static uintptr_t SetTimer(void *h, uintptr_t id, uint32_t ms, void *fn) { (void)h, (void)id, (void)fn; timers++, due = ms; return 1; }
+    static void KillTimer(void *h, uintptr_t id) { (void)h, (void)id; killed++; }
+    static uint64_t dispatch_time(uint64_t when, int64_t ns) { (void)when; return (uint64_t)ns; }
+    static void dispatch_after_f(uint64_t when, void *q, void *x, void (*work)(void *)) { (void)q, (void)x, (void)work; timers++, due = (long long)when / 1000000; }
+    static void fa(void) { a++; }
+    %(code)s
+    static void fire(void) { timers--; %(fire)s; }
+    int main(void) {
+        now_ms = 1000;
+        rd_after(50, fa);
+        printf("%%d %%lld ", timers, due);
+        now_ms = 1047, fire();
+        printf("%%d %%d %%lld ", a, timers, due);
+        now_ms = 1062, fire();
+        printf("%%d %%d\n", a, timers);
+        return 0;
+    }
+    """
+    shared = "\n".join(function(rd, name) for name in ("rd_run_later", "rd_note_later"))
+    windows = rd[rd.index("static void __attribute__((ms_abi)) rd_win_later") : rd.index("#elif NATIVE_MAC")]
+    mac = rd[rd.index("static void rd_mac_later") : rd.index("#elif !NATIVE_WINDOWS && !NATIVE_LINUX")]
+    for code, fire in ((windows, "rd_win_later(NULL, 0, 1, 0)"), (mac, "rd_mac_later(NULL)")):
+        out = run(timer % {"defs": defines(rd, "RD_MAX_AFTER"), "code": shared + "\n" + code, "fire": fire})
+        assert out.split() == ["1", "50", "0", "1", "3", "1", "0"], out
     print("Oneko: table, pictures, the cat's moves and redraws, overlay.h and rd_after ok")
 
 

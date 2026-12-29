@@ -33,6 +33,7 @@ struct ms_event {
     int over;       // the pointer is on the box, with nothing above it
     int held;
     float along;    // where across the box: 0 its left edge, 1 its right one
+    float at[2];    // in the window
     void *window, *app;
 };
 typedef void (*ms_draw_fn)(bx_box box, int which);                  // starts `box` (bx_row, ...) and fills it
@@ -118,6 +119,7 @@ static void ms_heard(const struct ms_ear *ear, const uint8_t *event, uint32_t ph
     else if (e.kind == MS_DOWN && ear->both && event[MS_BUTTON] == MS_RIGHT_BUTTON) e.kind = MS_RIGHT;
     else if (event[MS_BUTTON] != MS_LEFT) return;
     if ((e.kind == MS_DOWN || e.kind == MS_RIGHT) && !e.over) return;
+    memcpy(e.at, pos, sizeof pos);
     e.along = bounds[2] > 0 ? (pos[0] - bounds[0]) / bounds[2] : 0;
     e.along = e.along < 0 ? 0 : e.along > 1 ? 1
                                             : e.along;

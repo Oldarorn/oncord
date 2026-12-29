@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's oneko, GPL-3.0-or-later.
 """Adds a small cat that runs after the mouse pointer. The drawings and the movement are oncord's own."""
 
 NAME = "Oneko"

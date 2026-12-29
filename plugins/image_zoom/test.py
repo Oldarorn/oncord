@@ -23,7 +23,10 @@ pane = (ROOT / "preload" / "native" / "chat_pane.h").read_text(encoding="utf-8")
 quad = (ROOT / "preload" / "native" / "quad.h").read_text(encoding="utf-8")
 defines = "".join(
     m[0]
-    for text, names in ((pane, r"CP_TAG_MOUSE_\w+|CP_MOUSE_AT|CP_MOUSE_BUTTON|CP_LEFT"), (src, r"IZ_[A-Z_]+"))
+    for text, names in (
+        (pane, r"CP_TAG_MOUSE_\w+|CP_MOUSE_AT|CP_MOVE_AT|CP_MOUSE_BUTTON|CP_LEFT"),
+        (src, r"IZ_[A-Z_]+"),
+    )
     for m in re.finditer(rf"^#define (?:{names}) .*\n", text, re.M)
     if "DETOUR" not in m[0]
 )
@@ -128,7 +131,7 @@ static int mouse(uint32_t tag, float x, float y) {
     uint8_t e[0x40] = {0};
     float p[2] = {x, y};
     memcpy(e, &tag, 4);
-    memcpy(e + (tag == CP_TAG_MOUSE_MOVE ? IZ_MOVE_AT : CP_MOUSE_AT), p, 8);
+    memcpy(e + (tag == CP_TAG_MOUSE_MOVE ? CP_MOVE_AT : CP_MOUSE_AT), p, 8);
     e[tag == CP_TAG_MOUSE_MOVE ? IZ_MOVE_HELD : CP_MOUSE_BUTTON] = CP_LEFT;
     int r = iz_event(window, e, NULL);
     memcpy(up, e + CP_MOUSE_AT, 8);
@@ -223,4 +226,44 @@ int main(void) {
 )
 out = run(code)
 assert out is None or out.strip() == "ok", out
+
+# a Phoenix where only the call that paints pictures isn't found: the page says it's off, also before it's switched on
+run(
+    r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+struct native_build { const char *version; };
+static struct native_build some = {"1"}, *B = &some;
+enum { APP_NOTIFY, PAINT_QUAD, PAINT_IMAGE, IZ_STAGE };
+#define IZ_NAME "ImageZoom"
+#define IZ_DETOUR NULL
+#define LOG(...) ((void)0)
+typedef void *iz_stage_fn, *iz_image_fn;
+static void *iz_orig_stage, *iz_orig_image, *pi_orig = &some, *pi_instead, *iz_image, *iz_event;
+static int missing = -1, on, unfit, hooks;
+static int fits(const struct native_build *b, int i) { (void)b; return i != missing; }
+static int native_on(const char *n) { (void)n; return on; }
+static void set_unfit(const char *n) { assert(!strcmp(n, "ImageZoom")); unfit++; }
+static int cp_listen(const struct native_build *b, void *cb) { (void)b, (void)cb; hooks++; return 0; }
+static int pi_use(void) { return 0; }
+static void *native_hook(const struct native_build *b, int i, void *f) { (void)b, (void)i, (void)f; return &some; }
+"""
+    + function(src, "iz_install")
+    + r"""
+int main(void) {
+    iz_install(&some);
+    assert(!unfit && !hooks);
+    for (on = 0; on < 2; on++) {
+        missing = PAINT_IMAGE;
+        iz_install(&some);
+        assert(unfit == on + 1 && !hooks);
+    }
+    missing = -1, on = 1;
+    iz_install(&some);
+    assert(unfit == 2 && hooks == 1 && iz_orig_stage);
+    return 0;
+}
+"""
+)
 print("ImageZoom ok")

@@ -5,6 +5,7 @@
 // picture painted again, bigger and cut to a circle, right after Phoenix paints it. So it needs no
 // copy, and nothing runs while the button is up.
 
+#include "../../preload/native/paint_image.h"
 #include "../../preload/native/quad.h"
 #include "native.addr.h"
 
@@ -27,8 +28,7 @@
 #define IZ_SCROLL_LINES 0x4    // u32: 1 lines, 0 pixels
 #define IZ_SCROLL_BY 0x8       // two f32
 #define IZ_SCROLL_SHIFT 0x1a
-#define IZ_MOVE_AT 0x4         // MouseMove: two f32
-#define IZ_MOVE_HELD 0xc       // and the button that's down
+#define IZ_MOVE_HELD 0xc       // MouseMove: the button that's down
 
 typedef void *(*iz_stage_fn)(void *out, uint8_t *viewer, void *place, uint8_t *window, void **cx);
 typedef void *(*iz_image_fn)(uint8_t *window, const float *clip, const float *at_, const float *corners, int64_t *image,
@@ -234,7 +234,7 @@ static int iz_event(void *window, uint8_t *event, void *app) {
             iz_let_go();
             return 0;
         }
-        memcpy(to, event + IZ_MOVE_AT, sizeof to);
+        memcpy(to, event + CP_MOVE_AT, sizeof to);
         iz.x = to[0], iz.y = to[1];
         float x = to[0] - iz.from_x, y = to[1] - iz.from_y;
         if (x * x + y * y > IZ_CLICK_PX * IZ_CLICK_PX) iz.moved = 1;
@@ -277,11 +277,17 @@ __attribute__((used, visibility("hidden"))) void *oncord_iz_stage(void *out, uin
 #endif
 
 static void iz_install(const struct native_build *b) {
+    if (!fits(B, PAINT_QUAD) || !fits(B, PAINT_IMAGE) || !fits(B, APP_NOTIFY)) {   // not in its own table, which was checked
+        set_unfit(IZ_NAME);
+        if (native_on(IZ_NAME)) fprintf(stderr, "[oncord] " IZ_NAME ": not ported to Phoenix %s yet, off\n", B->version);
+        return;
+    }
     if (!native_on(IZ_NAME)) return;   // not even a hook while it's off
-    int ok = fits(B, PAINT_QUAD) && fits(B, APP_NOTIFY) && !cp_listen(b, iz_event);
-    ok = ok && (iz_orig_image = (iz_image_fn)native_hook(b, IZ_IMAGE, (void *)iz_image)) &&
-        (iz_orig_stage = (iz_stage_fn)native_hook(b, IZ_STAGE, IZ_DETOUR));
-    LOG(IZ_NAME ": %s\n", ok ? "hold a picture in the viewer for the lens" : "couldn't hook");
+    int ok = !cp_listen(b, iz_event);
+    ok = ok && !pi_use() && (iz_orig_stage = (iz_stage_fn)native_hook(b, IZ_STAGE, IZ_DETOUR));
+    if (ok) iz_orig_image = pi_orig, pi_instead = iz_image;
+    if (ok) LOG(IZ_NAME ": hold a picture in the viewer for the lens\n");
+    else fprintf(stderr, "[oncord] " IZ_NAME ": couldn't hook, off\n");
 }
 #else
 static void iz_install(const struct native_build *b) { (void)b; }

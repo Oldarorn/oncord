@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's Unindent, GPL-3.0-or-later.
 """Removes the indentation a whole code block shares. Tabs in front of a line go to the next multiple of 4 columns; a
 block with nothing to remove keeps its tabs. Your own messages show as you sent them."""
 
@@ -77,6 +78,10 @@ def on_response(req, data):
         return False
     if isinstance(data, list):
         return any([fix_message(m) for m in data])
+    return fix_message(data)
+
+
+def on_resend(event, data):
     return fix_message(data)
 
 

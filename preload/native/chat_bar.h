@@ -237,7 +237,7 @@ static int cb_shows(int i, struct chat_button *look, const uint8_t *params) {
 // than CB_ROOM is left; those that stay in a narrow bar and those that are on go last.
 #define CB_TAKEN 284
 #define CB_TAKEN_NARROW 204
-#define CB_ROOM 180
+#define CB_ROOM 150             // so 1024 px with the member list still has one
 
 static int cb_fit(float width, int narrow) {
     if (width <= 0) return CB_MAX;

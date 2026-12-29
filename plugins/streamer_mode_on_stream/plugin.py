@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's StreamerModeOnStream, GPL-3.0-or-later.
 """Switches Discord's Streamer Mode on while you stream, and off again if it was off before."""
 
 import threading

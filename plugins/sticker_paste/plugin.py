@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's StickerPaste, GPL-3.0-or-later.
 """Puts the sticker you pick above the chat bar."""
 
 NAME = "StickerPaste"

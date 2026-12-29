@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Vencord plugins recorded as built into Phoenix ("built in" rows in docs/vencord-plugins.md): the texts below must
-be in the Phoenix binary."""
+be in the newest Phoenix installed here."""
 
 import glob
 import mmap
@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BUILD = "2.0.101989"
 
 # plugin -> (why it is built in, [texts that show it])
 EVIDENCE = {
@@ -39,7 +38,7 @@ def binary():
         return sys.argv[1]
     if os.environ.get("PHX"):
         return os.environ["PHX"]
-    found = sorted(glob.glob(os.path.expanduser(f"~/.config/discord/phoenix-{BUILD}/bin/discord-phoenix")))
+    found = sorted(glob.glob(os.path.expanduser("~/.config/discord/phoenix-*/bin/discord-phoenix")))
     return found[-1] if found else None
 
 

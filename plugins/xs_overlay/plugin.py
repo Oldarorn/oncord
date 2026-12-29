@@ -14,13 +14,15 @@ import os
 import queue
 import re
 import socket
+import sys
 import threading
 import time
 from datetime import datetime
 
+import blocked_people
 import oncord_guilds
 from logs import what
-from oncord_api import CDN, SUPPRESS_NOTIFICATIONS, default_avatar, define_settings, download, log_line, my_id
+from oncord_api import CDN, SUPPRESS_NOTIFICATIONS, Recent, default_avatar, define_settings, download, log_line, my_id
 
 NAME = "XSOverlay"
 DESCRIPTION = "Shows Discord's notifications inside VR through XSOverlay"
@@ -121,8 +123,8 @@ SETTINGS = define_settings(
 
 lock = threading.Lock()
 notif = {}  # guild id ("@me" for DMs) -> your user_guild_settings entry
-rang = set()  # (channel id, call message id) already shown
-asked = set()  # ("channel", "server" or "setting", id) Discord was asked about, also if it didn't say
+rang = Recent(1000)  # (channel id, call message id) already shown
+asked = Recent(20_000)  # ("channel", "server" or "setting", id) Discord was asked about, also if it didn't say
 udp = {"heard": False}  # whether something listened to the last one sent
 
 
@@ -169,6 +171,9 @@ def should_notify(msg):
     if author.get("bot") and not SETTINGS.store.botNotifications:
         return False
     if (msg.get("flags") or 0) & SUPPRESS_NOTIFICATIONS:
+        return False
+    silence = sys.modules.get("oncord_plugin_silence_users")
+    if (silence and silence.is_silenced(msg)) or blocked_people.wrote(msg):
         return False
     cid = str(msg.get("channel_id"))
     gid = channel_of(msg).get("guild_id")
@@ -217,7 +222,7 @@ def may_ask(kind, i):
     """Once for each, and with UDP only after a notification arrived."""
     if (kind, i) in asked or (SETTINGS.store.preferUDP and not udp["heard"]):
         return False
-    asked.add((kind, i))
+    asked[(kind, i)] = True
     return True
 
 
@@ -253,12 +258,22 @@ def title_of(msg, c):
     return author + (" replied" if msg.get("referenced_message") else "") + (f" in {place}" if place else "")
 
 
-TOKEN = re.compile(r"<(@!?|@&|#|a?:\w+:)(\d+)>")  # <@id> <@!id> <@&role> <#channel> <:emoji:id>
+TOKEN = re.compile(r"<(@!?|@&|#|a?:\w+:)(\d+)>|[<\\]")  # <@id> <@!id> <@&role> <#channel> <:emoji:id>, or a sign
+MOST_TEXT = 1000  # characters; more don't fit in the tallest notification
+
+
+def plain(text):
+    """What others wrote. XSOverlay draws TextMeshPro rich text: with something behind it, a < starts no tag and a
+    backslash is only that."""
+    return re.sub(r"[<\\]", "\\g<0>\u200b", str(text))
+
+
+def shortened(text):
+    return text if len(text) <= MOST_TEXT else re.sub(r"<[^<>]*$", "", text[:MOST_TEXT]).rstrip() + "\u2026"
 
 
 def bold_colour(text, hex_colour):
-    """In the TextMeshPro rich text XSOverlay draws."""
-    return f"<b><color={hex_colour}>{text}</color></b>"
+    return f"<b><color={hex_colour}>{plain(text)}</color></b>"
 
 
 def content_of(msg, c):
@@ -271,19 +286,21 @@ def content_of(msg, c):
 
     def spell(m):
         kind, ref = m.group(1), m.group(2)
+        if kind is None:
+            return plain(m.group(0))
         if kind.startswith("@&"):
             role = roles.get(ref) or {}
             return bold_colour(
                 "@" + (role.get("name") or "role"), "#{:06x}".format(role["color"]) if role.get("color") else ping
             )
         if kind.startswith("@"):
-            return bold_colour("@" + (users.get(ref) or "someone"), ping) if users else m.group(0)
+            return bold_colour("@" + (users.get(ref) or "someone"), ping) if users else plain(m.group(0))
         if kind == "#":
             name = oncord_guilds.channel_name(ref)
             return bold_colour(f"#{name}" if name else "a channel", chan_ping)
         return ":" + kind.strip(":").split(":")[-1] + ":"
 
-    text = TOKEN.sub(spell, msg.get("content") or "")
+    text = TOKEN.sub(spell, shortened(msg.get("content") or ""))
     extras = []
     if msg.get("embeds"):
         extras.append("(embed)")
@@ -291,8 +308,8 @@ def content_of(msg, c):
         extras.append("(sticker)")
     files = [a for a in msg.get("attachments") or [] if isinstance(a, dict)]
     pictures = [a for a in files if str(a.get("content_type") or "").startswith("image")]
-    extras += ["[picture {}]".format(a.get("filename")) for a in pictures]
-    extras += ["[file {}]".format(a.get("filename")) for a in files if a not in pictures]
+    extras += ["[picture {}]".format(plain(a.get("filename"))) for a in pictures]
+    extras += ["[file {}]".format(plain(a.get("filename"))) for a in files if a not in pictures]
     return " ".join(x for x in [text.strip()] + extras if x)
 
 
@@ -324,7 +341,7 @@ def notification(title, content, icon=None):
         "opacity": min(1, max(0, s.opacity)),
         "volume": min(1, max(0, s.volume)),
         "audioPath": s.soundPath,
-        "title": title,
+        "title": plain(title),
         "content": content,
         "useBase64Icon": icon is not None,
         "icon": icon if icon is not None else "default",
@@ -545,13 +562,13 @@ def on_dispatch(event, data):
         with lock:
             new = ringing and key not in rang
             if ringing:
-                rang.add(key)
+                rang[key] = True
             else:
-                rang.discard(key)
+                rang.pop(key, None)
         if new and SETTINGS.store.callNotifications:
             add(lambda: call_job(data))
     elif event == "CALL_DELETE":
         with lock:
             for k in [k for k in rang if k[0] == str(data.get("channel_id"))]:
-                rang.discard(k)
+                rang.pop(k, None)
     return False

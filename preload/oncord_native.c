@@ -54,6 +54,7 @@ __attribute__((constructor)) static void oncord_native_off(void) {
 #include "core/log.h"
 #include "core/lock.h"
 #include "core/image.c"
+#include "core/entity.h"
 #include "core/hook_x86.c"
 #include "core/paths.c"
 #include "core/keep.c"
@@ -107,6 +108,7 @@ __attribute__((constructor)) static void oncord_native_init(void) {
 #include "ui/drift.c"   // after plugins.h, like the three below: they use its headers
 #include "../plugins/quick_css/native.gradient.c"
 #include "../plugins/quick_css/native.c"
+#include "../plugins/quick_css/native.edit.c"
 #include "../plugins/who_reacted/native.c"
 #include "../plugins/platform_indicators/native.chat.c"
 
@@ -164,6 +166,8 @@ static int start_known_build(void) {
     install_reactors();
     install_palette();
     native_plugins_install();
+    install_pictures();
+    install_edit();
 #ifdef HAVE_REACTION_SLOT_START
     install_reactor_clicks();
 #endif

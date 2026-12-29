@@ -157,7 +157,8 @@ static int trying(void) {
 // oncord can do without these
 static int may_miss(int i) {
     static const int some[] = {NAME_RENDER, NAME_VIEW, LOGIN_FORM, LOGIN_MSG, NODE_FULL, QR_COLUMN, INPUT_NEW, INPUT_RENDER,
-        INPUT_NODE, REACTION_SLOT, PILL_CONTENTS, SYNC_THEMES, REFRESH, PAGE_SCROLL, PAINT_QUAD, REGION_RENDER};
+        INPUT_NODE, REACTION_SLOT, PILL_CONTENTS, SYNC_THEMES, REFRESH, PAGE_SCROLL, PAINT_QUAD, REGION_RENDER,
+        NODE_STYLE, PAINT_IMAGE};
     static const int only_plugins[] = {CURRENT_VIEW, DIV_NEW, DIV_INTO_ANY, DIV_FLEX, DIV_FLEX_COL, CHILDREN_PUSH, ICON_RENDER};
     for (size_t k = 0; k < COUNT(some); k++)
         if (some[k] == i) return 1;

@@ -15,12 +15,13 @@ from helpers import presence, wait_for
 from mitmproxy.test import tutils
 from test_two_accounts import LOGIN, A, B, Discord, asked, person
 
-from parity_common import P, notes, turn_on  # its own oncord goes first
+from parity_common import P, menu, notes, turn_on  # its own oncord goes first
 
 import account
 import discord_api
 import injector
 import logins
+import menus
 import oncord
 import oncord_api
 import oncord_guilds
@@ -233,6 +234,61 @@ def test_each_has_its_own_lists():
     notes.clear()
     a.event("GUILD_DELETE", {"id": SHARED})
     assert [n for n in notes if "Server 13" in n]
+
+
+def test_a_question_is_for_the_account_that_was_asked():
+    a, b = one_discord()
+    turn_on("ReadAllNotifications")
+    done = []
+    for kind, item in (("dms", menus.DM_LIST), ("server", SHARED)):
+        menus.ask_menu(kind, "Asker", "do", "Do It", lambda *_: menus.Ask("Do 8?", "Yes, Do 8", lambda: done.append(1)))
+        line = ("Asker", "do-yes", kind, item)
+        menu(kind, "Asker", "do", item)
+        assert line in menus.menu_when_lines()
+        b.comes_on_screen()
+        assert line not in menus.menu_when_lines(), "that number is A's"
+        a.comes_on_screen()
+        assert line in menus.menu_when_lines(), "still open"
+        b.comes_on_screen()
+        a.ends()
+        a = Account(A)
+        a.signs_in()
+        assert line not in menus.menu_when_lines(), "A is only connected"
+        menu(kind, "Asker", "do", item)
+        assert line in menus.menu_when_lines(), "B's own"
+        a.comes_on_screen()
+        assert line not in menus.menu_when_lines()
+    menus.remove_plugin("Asker")
+    assert not done
+
+
+def test_folding_is_offered_for_groups_you_can_see():
+    a, b = one_discord()
+    turn_on("PinDMs")
+    pins = P["PinDMs"]
+
+    def offered():
+        return {act for p, act, kind, _id in menus.menu_when_lines() if p == "PinDMs" and kind == "dms"} - {"new"}
+
+    def group(folded, **chats):
+        members = {key: [name, key.strip("_")] for key, name in chats.items()}
+        pins.save_config("PinDMs", {"groups": "One, Two", "folded": folded, "members": {A: members}})
+        pins.refresh()
+
+    a.comes_on_screen()
+    group([], _701="One", _799="Two")
+    assert offered() == {"fold"}
+    group(["One"], _701="One", _799="Two")
+    assert offered() == {"open"}, "Two has no DM in the list, so folding it changes nothing"
+    group([], _799="Two")
+    assert not offered()
+    a.event("CHANNEL_CREATE", {"id": "799", "type": 3, "recipients": []})
+    assert offered() == {"fold"}
+    a.event("CHANNEL_DELETE", {"id": "799", "type": 3})
+    assert not offered()
+    group([], _701="One")
+    b.comes_on_screen()
+    assert not offered(), "A's group"
 
 
 def test_an_event_of_oncords_own():

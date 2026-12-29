@@ -8,6 +8,8 @@ import threading
 import time
 
 import colours
+import theme_files
+import theme_share
 
 import backup
 import launcher
@@ -118,6 +120,7 @@ def open_css():
     """Turns QuickCSS on too, as the file does nothing without it."""
     import plugin_switch  # circular
 
+    theme_files.resume()
     plugin = plugin_loader.find("QuickCSS")
     path = plugin.open_file()
     if not plugin_loader.is_on("QuickCSS"):
@@ -126,7 +129,7 @@ def open_css():
 
 
 # sent to the page as made-up plugins; a native side that doesn't know them skips them
-THEMES, COLOURS, BACKUP, LIST, RISK = "~themes", "~colours", "~backup", "~list", "~risk"
+THEMES, COLOURS, SHARE, BACKUP, LIST, RISK = "~themes", "~colours", "~share", "~backup", "~list", "~risk"
 _backup_status = {"text": ""}
 _list_status = {"text": "", "until": 0.0}
 LIST_SECONDS = 6
@@ -138,6 +141,7 @@ def page_rows():
 
     rows = [(THEMES, name, "bool", on, title, text, ()) for name, title, text, on in themes.listing()]
     rows += colours.rows(COLOURS)
+    rows += theme_share.rows(SHARE)
     rows += own_plugins.page_rows()
     rows.append((BACKUP, "status", "text", _backup_status["text"], "", "", ()))
     rows.append((BACKUP, "left_out", "text", backup.LEFT_OUT_TEXT, "", "", ()))
@@ -154,6 +158,8 @@ def set_page_value(part, key, value):
     if part == THEMES:
         themes.set_on(key, value == "1")
     elif part == COLOURS:
+        if value:
+            theme_files.resume()
         try:
             colours.change(key, value)
         except ValueError as e:
@@ -162,7 +168,7 @@ def set_page_value(part, key, value):
         import plugin_switch  # circular
 
         plugin_switch.agree(key)
-    return part in (THEMES, COLOURS, BACKUP, LIST, RISK, own_plugins.PART)
+    return part in (THEMES, COLOURS, SHARE, BACKUP, LIST, RISK, own_plugins.PART)
 
 
 def _say(text):
@@ -182,12 +188,43 @@ def save_backup():
     _say(f"Saved {path.name} in {path.parent.name}")
 
 
+ASK_FOR = 60.0  # seconds in which a second click on Restore a Backup is the yes
+TOO_SOON = 1.0  # nobody has read the question by then
+_restore = {"found": None, "asked": 0.0}
+_restore_lock = threading.Lock()
+
+
+def _forget_restore(found):
+    with _restore_lock:
+        if _restore["found"] is not found:
+            return
+        _restore["found"] = None
+    _backup_status["text"] = "Nothing was restored"
+    oncord_native.write_state()
+
+
 def restore_backup():
+    """The first click picks a file and asks, the second one restores what was read then."""
+    with _restore_lock:
+        found, since = _restore["found"], time.monotonic() - _restore["asked"]
+        if found and since < TOO_SOON:
+            return
+        _restore["found"] = None
+    if found and since < ASK_FOR:
+        _ok, text = backup.import_settings(found)
+        log.info("restore: %s", text)
+        _say(text)
+        return
     path = backup.pick_file()  # blocks until the dialog closes
     if path is None:
         return
-    ok, text = backup.import_settings(path)
-    log.info("restore: %s", text)
+    found, text = backup.read(path)
+    if found:
+        with _restore_lock:
+            _restore.update(found=found, asked=time.monotonic())
+        timer = threading.Timer(ASK_FOR, _forget_restore, args=(found,))
+        timer.daemon = True
+        timer.start()
     _say(text)
 
 
@@ -284,6 +321,9 @@ PAGE_ACTIONS = {
     "open_guide": lambda: open_path("https://github.com/orqz/oncord/blob/main/docs/writing-plugins.md"),
     "allow_plugins": own_plugins.allow,
     "copy_plugins": lambda: _in_background(copy_plugins),
+    "copy_theme": lambda: theme_share.press(theme_share.copy),
+    "paste_theme": lambda: theme_share.press(theme_share.paste),
+    "undo_theme": lambda: theme_share.press(theme_share.undo),
     "export_settings": lambda: _in_background(save_backup),
     "import_settings": lambda: _in_background(restore_backup),
 }

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's DisableCallIdle, GPL-3.0-or-later.
 """Keeps you in a DM call you're alone in, and out of a server's AFK channel."""
 
 NAME = "DisableCallIdle"

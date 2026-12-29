@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's UserVoiceShow, GPL-3.0-or-later.
 """Marks who is in voice in the member list, and shows the channel in their full profile and menu. READY is partial:
 in some servers nobody is seen in voice until someone joins or leaves, so the answer says "that oncord has seen"."""
 
@@ -8,7 +9,7 @@ import time
 import chat_rows
 import oncord_guilds
 import profile_lines
-from oncord_api import CDN, define_settings, known_user, user_menu, users_in
+from oncord_api import CDN, Recent, define_settings, known_user, user_menu, users_in
 
 NAME = "UserVoiceShow"
 DESCRIPTION = "Shows who is in voice, and in which channel"
@@ -79,7 +80,7 @@ VOICE_EVENTS = {
     "READY", "READY_SUPPLEMENTAL", "GUILD_CREATE", "GUILD_DELETE", "VOICE_STATE_UPDATE", "PASSIVE_UPDATE_V1",
     "PASSIVE_UPDATE_V2", "CALL_CREATE", "CALL_UPDATE", "CALL_DELETE",
 }  # fmt: skip
-users = {}  # user id -> {"username", "global_name"}
+users = Recent(20_000)  # user id -> {"username", "global_name"}
 
 
 def remember_users(data):

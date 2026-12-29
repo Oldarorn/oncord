@@ -1,9 +1,7 @@
-# A beta from every push to `dev`, for people with "Get beta versions" on. The logic is in
-# tools/ci/beta.py.
+# A beta from what is on `dev`, for people with "Get beta versions" on. Only by hand, so merging a pull request
+# publishes nothing. The logic is in tools/ci/beta.py.
 name: Beta
 on:
-  push:
-    branches: [dev]
   workflow_dispatch:
 
 permissions:

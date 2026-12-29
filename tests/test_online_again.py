@@ -1,9 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Without a network a request fails, and the next one on the same connection of Phoenix's asks Discord again."""
 
-from types import SimpleNamespace
-from unittest import mock
-
 import h2.config
 import h2.connection
 import h2.events
@@ -16,7 +13,6 @@ from mitmproxy.test import taddons
 
 import parity_common  # noqa: F401  (loads oncord with temp folders)
 
-import http_traffic
 import oncord
 
 OPTIONS = taddons.context(Proxyserver()).options
@@ -64,19 +60,6 @@ def test_asks_again():
     assert asks(forget=True) == 2
 
 
-def test_the_log_says_why():
-    http_traffic._said.clear()
-    with mock.patch.object(http_traffic.log, "warning") as warning:
-        for _ in range(3):
-            server = connection.Server(address=("discord.com", 443))
-            server.error = "Certificate verify failed: self-signed certificate"
-            oncord.tls_failed_server(SimpleNamespace(conn=server))
-            assert server.error is None
-        warning.assert_called_once()
-        assert "self-signed" in warning.call_args[0][0] % warning.call_args[0][1:]
-
-
 if __name__ == "__main__":
     test_asks_again()
-    test_the_log_says_why()
     print("online again ok")

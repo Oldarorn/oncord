@@ -15,7 +15,7 @@ A client mod for Discord Phoenix, the new Discord app.
 ## Features
 
 - Easy to install
-- <!-- gen:plugins -->151<!-- /gen --> plugins
+- <!-- gen:plugins -->155<!-- /gen --> plugins
 - Very lightweight
 - Fully customizable
 - Privacy friendly
@@ -30,6 +30,18 @@ No Phoenix yet? The installer can get it for you.
 ## Community
 
 Need help or have an idea? [Join the Discord](https://oncord.dev/discord)
+
+### Can't read anything after a new theme?
+
+1. Quit Discord.
+2. Open oncord's folder:
+   - Windows: press Win + R and enter `%USERPROFILE%\.config\oncord`
+   - Linux: `.config/oncord` in your home folder. It's hidden, Ctrl + H shows it in most file managers
+   - Mac: in Finder press Shift + Command + G and enter `~/.config/oncord`
+3. Make a new folder in it and call it `no-themes`.
+4. Open Discord. It has its own colours again.
+
+To use themes again, switch one on in Settings, Themes.
 
 ## Plugins
 
@@ -48,6 +60,10 @@ Most plugins are based on [theirs](https://github.com/Vendicated/Vencord).
 ### Sunbird and phoecord
 
 [Sunbird](https://github.com/sunbird-tools/sunbird) and [phoecord](https://github.com/Nanda070/phoecord) were both used to find hooks and addresses. A few parts are based on their code.
+
+### Equicord
+
+The ideas for ClipUpload, CursorBuddy, SilenceUsers and Streaks are from [their plugins](https://github.com/Equicord/Equicord).
 
 ### ClearURLs
 

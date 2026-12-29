@@ -42,6 +42,7 @@ use Python's HTTP client.
 | MemberCount | you point at a server you haven't opened yet, or a server is open and Discord sent no member count within 4 seconds | `GET /users/@me/guilds?with_counts=true`, for all servers at once. `GET /guilds/{g}?with_counts=true` if it isn't in there | The list at most every 5 min, a server once until oncord restarts. |
 | ForceOwnerCrown | a server's member list, if its owner isn't known | `GET /guilds/{g}` | Once per server ever. |
 | BetterSessions | you connect; with backgroundCheck on, a timer | `GET /auth/sessions` | When you connect at most every 10 min, the timer never under 10. |
+| MessageLogger | you press Clear Message Log on a server whose name isn't known | `GET /users/@me/guilds` | At most every 10 min. |
 | RelationshipNotifier | someone removes you and their name isn't known; you connect | a profile, `GET /users/@me/guilds` | Once per event; server names at most every 10 min. |
 | MentionAvatars | a mention's picture is drawn | the picture, without your login | Once per picture. |
 | MusicRichPresence, CustomRPC | an activity with a picture, only with your application's ID. MusicRichPresence only for the account on the screen, and not while you're invisible or Discord's own activity setting is off | `POST /applications/{id}/external-assets`, `GET /oauth2/applications/{id}/assets` | Once per picture. One that was refused: not again for 6 hours. |
@@ -56,6 +57,7 @@ use Python's HTTP client.
 | ExpressionManager | the message, the server's emojis, your servers' names. On the yes to its question: `POST /guilds/{g}/emojis`, 5 at most, 5 s apart, and no more once Discord refuses one. For a sticker: the sticker, and `POST /guilds/{g}/stickers` |
 | GreetStickerPicker | on a click in its Greet menu: `POST /channels/{c}/greet`, as the wave button |
 | VoiceMessages | on Send: an upload address, the upload (without your login) and `POST /channels/{c}/messages`, once each |
+| ClipUpload | the channel's or server's name, if it isn't known. On the yes to its question: an upload address (above 20 MB first one for an ordinary file, as a clip mustn't get round the limit), the upload (without your login) and `POST /channels/{c}/messages`, once each. They call the video a Discord clip |
 | AddAttachments | on the yes to its question: the message, an upload address per file, the uploads (without your login) and `PATCH /channels/{c}/messages/{m}` |
 | UnsuppressEmbeds | `GET` the message, `PATCH /channels/{c}/messages/{m}` |
 | CustomCommands, SpotifyShareCommands | on their "/" command: `POST /channels/{c}/messages`, once |

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's OpenInApp, GPL-3.0-or-later.
 """Opens links to Spotify, Steam and others in their desktop apps. native.c changes the link when Phoenix hands it to
 the OS; the message still shows, and copies, the web link."""
 

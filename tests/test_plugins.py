@@ -12,6 +12,7 @@ from mitmproxy.test import tflow, tutils
 
 from parity_common import ME, P, answer, notes, send, sent, turn_on
 
+import blocked_people
 import logins
 import oncord
 import oncord_api
@@ -157,12 +158,12 @@ def test_plugins():
 
     # blocked users
     nb = P["NoBlockedMessages"]
-    nb.on_dispatch("READY", {"relationships": [{"id": "66", "type": 2}, {"id": "7", "type": 1}]})
+    blocked_people.on_dispatch("READY", {"relationships": [{"id": "66", "type": 2}, {"id": "7", "type": 1}]})
     assert nb.on_dispatch("MESSAGE_CREATE", {"author": {"id": "66"}}) is oncord_api.DROP
     assert nb.on_dispatch("MESSAGE_CREATE", {"author": {"id": "7"}}) is not oncord_api.DROP
     lst = [{"author": {"id": "66"}}, {"author": {"id": "7"}}]
     assert nb.on_response(type("R", (), {"oncord_path": "/channels/9/messages"})(), lst) and len(lst) == 1
-    nb.on_dispatch("RELATIONSHIP_REMOVE", {"id": "66", "type": 2})
+    blocked_people.on_dispatch("RELATIONSHIP_REMOVE", {"id": "66", "type": 2})
     assert nb.on_dispatch("MESSAGE_CREATE", {"author": {"id": "66"}}) is not oncord_api.DROP
     print("blocked ok")
 

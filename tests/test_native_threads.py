@@ -9,7 +9,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from native_c import CC, CORE, FILES, KEEP, LOCK, NATIVE, ROOT, function, run
 
 if sys.platform != "linux" or not CC:
-    print("native threads: Linux with a C compiler only, skipped")
+    print("SKIPPED: needs a C compiler on Linux")
     sys.exit(0)
 
 START = r"""

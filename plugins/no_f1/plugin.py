@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NoF1, GPL-3.0-or-later.
 """Takes the F1 key, which opens Discord's help page in the browser. native.c does it."""
 
 NAME = "NoF1"

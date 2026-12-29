@@ -23,7 +23,8 @@ def set_plugin(name, on):
         if own_plugins.switch(name, on):
             return
     plugin_loader.resume(name)
-    settings_store.edit_settings(lambda data: data.setdefault("plugins", {}).update({name: on}))
+    if settings_store.settings().get("plugins", {}).get(name) is not on:  # a shared theme has saved it already
+        settings_store.edit_settings(lambda data: data.setdefault("plugins", {}).update({name: on}))
     log.info("%s turned %s", name, "on" if on else "off")
     plugin = plugin_loader.find(name)
     if plugin is not None:

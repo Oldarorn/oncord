@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NoUnblockToJump, GPL-3.0-or-later.
 """Jumps to a blocked or ignored person's message without the question first. Nobody is unblocked, and Phoenix's
 warning about likely spammers stays."""
 

@@ -17,5 +17,5 @@ body:
       options:
         - label: It isn't in docs/plugins.md or an open issue yet
           required: true
-        - label: It fits the plugin rules in CONTRIBUTING.md (nothing that acts like a bot or gets round a paid feature; FakeNitro is the one exception)
+        - label: It fits the plugin rules in CONTRIBUTING.md (nothing that acts like a bot or gets round a paid feature; the exceptions are named there)
           required: true

@@ -10,6 +10,7 @@ from parity_common import ME, P, dispatch, menu, send, sent, set_setting, turn_o
 
 import account
 import hidden_channels
+import menus
 from discord_data import OBFUSCATED
 
 
@@ -211,6 +212,39 @@ def test_another_account_and_closed_channels():
         account.me["id"] = ME
 
 
+def test_dms():
+    NAME = "ReadAllNotifications"
+    pl, calls = P[NAME], []
+    pl.api = FakeApi(calls=calls, miss=(200, {}), fresh=True)
+    turn_on(NAME)
+    data = {
+        "user": {"id": ME},
+        "guilds": [{"id": "s", "channels": [{"id": "901", "type": 0, "last_message_id": "9"}]}],
+        "private_channels": [
+            {"id": "902", "type": 1, "last_message_id": "9", "recipients": [{"id": "77"}]},
+            {"id": "903", "type": 3, "last_message_id": "9"},
+            {"id": "904", "type": 1, "last_message_id": "9"},
+        ],
+        "read_state": {
+            "entries": [
+                {"id": c, "last_message_id": m} for c, m in (("901", "1"), ("902", "1"), ("903", "1"), ("904", "9"))
+            ]
+        },
+    }
+    account.on_ready(data)
+    dispatch("READY", data)
+    asked = menu("dms", NAME, "dms", 1)
+    assert asked.startswith("Mark 2 DMs as read? You can't undo it.") and "right-click the DM list again" in asked, (
+        asked
+    )
+    assert not calls and "Yes, Mark 2 DMs as Read" in [e[2] for e in menus.menu_entries() if e[4] == "dms"]
+    assert menu("dms", NAME, "dms-yes", 1) == "Done: 2 DMs now read."
+    assert sorted(r["channel_id"] for c in calls for r in c[2]["read_states"]) == ["902", "903"], "no server's channel"
+    assert menu("dms", NAME, "dms", 1) == "Nothing unread."
+    print("ReadAllNotifications DMs ok")
+
+
 if __name__ == "__main__":
     test_parity_read_all_notifications()
     test_another_account_and_closed_channels()
+    test_dms()

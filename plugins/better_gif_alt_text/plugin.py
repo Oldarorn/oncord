@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's BetterGifAltText, GPL-3.0-or-later.
 """Says what a GIF shows in its alt text, from its file name. GIFs from the picker are embeds, which have no
 `description`."""
 

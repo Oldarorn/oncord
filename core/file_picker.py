@@ -23,6 +23,10 @@ PICK_TIMEOUT = 10 * 60
 _picking = threading.Lock()
 
 
+def is_open():
+    return _picking.locked()
+
+
 def pick(title, many=False, ending=None, about="", start=None):
     """A list of Paths: [] if cancelled or one is open already, None if this system has no such window. Blocks.
     ending: ".json", or a tuple; the window calls them `about`. start: the folder to begin in."""

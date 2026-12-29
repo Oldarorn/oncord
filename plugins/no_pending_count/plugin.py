@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NoPendingCount, GPL-3.0-or-later.
 """Hides how many friend requests are waiting, and message requests on the Home button. Their row keeps its number,
 because Phoenix hides the row without it."""
 

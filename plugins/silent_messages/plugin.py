@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's SilentMessageToggle, GPL-3.0-or-later.
 """Sends your messages as @silent (SUPPRESS_NOTIFICATIONS). It turns itself off after one message, so it can't be
 forgotten. A message sent while the bell is lit is always silent. Phoenix sends a message again if no answer comes;
 that one stays silent too."""

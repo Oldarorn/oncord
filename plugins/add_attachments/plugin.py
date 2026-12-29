@@ -5,7 +5,6 @@
 the files the message has, so they stay."""
 
 import itertools
-import sys
 import threading
 import urllib.error
 
@@ -20,11 +19,11 @@ from oncord_api import (
     api,
     ask_menu,
     fetch_message,
-    hooks,
     menu_click,
     menu_update,
     message_button,
     my_id,
+    names_to_send,
     notify,
     upload,
     user_action,
@@ -161,16 +160,6 @@ def said(status, data):
     return f"Discord said {status or 'nothing'}" + (f": {data['message']}" if data.get("message") else ".")
 
 
-def renamed(names):
-    """AnonymiseFileNames' names while that is on."""
-    other = sys.modules.get("oncord_plugin_anonymise_file_names")
-    if other is None or not hooks["plugin_enabled"](other.NAME):
-        return names
-    items = [{"filename": n} for n in names]
-    other.rename(items, done=True)
-    return [i["filename"] for i in items]
-
-
 def add(cid, mid, files):
     """Returns what went wrong; None if it worked, as you see that."""
     msg, problem = fetch_message(cid, mid)
@@ -184,7 +173,7 @@ def add(cid, mid, files):
     if sum(size for _, size in files) > SLOW:
         notify(f"Uploading {files_of(len(files))}. They show in your message when it's done.")
 
-    names = renamed([path.name for path, _ in files])
+    names = names_to_send([path.name for path, _ in files])
     ask = [
         {"id": str(i), "filename": name, "file_size": size, "is_clip": False}
         for i, (name, (_, size)) in enumerate(zip(names, files, strict=True))

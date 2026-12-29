@@ -3,8 +3,9 @@
 while no plugin needs it: one that is switched on later can catch up."""
 
 import logins
+from plugin_tools import Recent
 
-online = {}  # user id -> {"desktop": "online", ...}, without those who are offline
+online = Recent(100_000)  # user id -> {"desktop": "online", ...}, without those who are offline
 friends = set()  # user ids
 sessions = []  # your own, as Discord sent them
 

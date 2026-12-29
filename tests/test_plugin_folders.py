@@ -77,6 +77,7 @@ def test_update_from_single_files():
             tar.addfile(info, io.BytesIO(text.encode()))
     kept, updater.ROOT = updater.ROOT, app
     try:
+        updater._get = lambda url, timeout=0: updater.urllib.request.urlopen(url)  # the file is on this PC
         updater.apply_linux(archive.as_uri(), "0.2.0")
     finally:
         updater.ROOT = kept

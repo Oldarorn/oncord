@@ -24,7 +24,7 @@ import unicodedata
 import oncord_guilds
 import plugin_loader  # still loading plugins at this point: use it only inside functions
 from logs import log, what
-from oncord_api import config, connection_data, define_settings, my_id, notify, save_config, users_in, walk
+from oncord_api import Recent, config, connection_data, define_settings, my_id, notify, save_config, users_in, walk
 
 NAME = "VcNarrator"
 DESCRIPTION = "Reads out who joins, leaves or moves in your voice channel"
@@ -305,9 +305,9 @@ SETTINGS = define_settings(
     },
 )
 
-users = {}  # user id -> {"username", "global_name"}
-nicks = {}  # (guild id, user id) -> nickname
-channels = {}  # channel id -> {"name", "type"}
+users = Recent(20_000)  # user id -> {"username", "global_name"}
+nicks = Recent(20_000)  # (guild id, user id) -> nickname
+channels = Recent(100_000)  # channel id -> {"name", "type"}
 
 
 def new_me():

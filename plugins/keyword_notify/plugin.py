@@ -3,6 +3,7 @@
 
 import re
 
+import blocked_people
 import oncord_guilds
 from oncord_api import ONCORD_USER_ID, config, define_settings, my_id, notify, save_config, who
 
@@ -57,7 +58,7 @@ def on_dispatch(event, data):
     if event != "MESSAGE_CREATE" or not isinstance(data, dict):
         return False
     author = data.get("author") or {}
-    if author.get("id") in (my_id(), ONCORD_USER_ID) or author.get("bot"):
+    if author.get("id") in (my_id(), ONCORD_USER_ID) or author.get("bot") or blocked_people.wrote(data):
         return False
     found = hits(data.get("content") or "", keywords())
     if found:

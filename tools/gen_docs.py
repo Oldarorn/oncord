@@ -33,6 +33,15 @@ PORT = re.compile(
 )
 
 
+# the ideas that came from Equicord: plugin -> its folder there
+EQUICORD = {
+    "ClipUpload": "clipUpload.desktop",
+    "CursorBuddy": "cursorBuddy",
+    "SilenceUsers": "silenceUsers",
+    "Streaks": "streaks",
+}
+
+
 def constants(path):
     info = {}
     for node in ast.parse(path.read_text(encoding="utf-8")).body:
@@ -101,7 +110,9 @@ def filled(plugin, *keys):
 
 def table(category):
     links = originals()
-    out = ["", "| Plugin | What it does | Vencord's | Notes |", "|---|---|---|---|"]
+    for name, folder in EQUICORD.items():
+        links[name] = f"[Equicord's](https://github.com/Equicord/Equicord/tree/main/src/equicordplugins/{folder})"
+    out = ["", "| Plugin | What it does | Original | Notes |", "|---|---|---|---|"]
     for p in sorted(plugins(), key=lambda p: p["NAME"].lower()):
         if p.get("CATEGORY") != category:
             continue

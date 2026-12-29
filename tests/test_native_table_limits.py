@@ -21,6 +21,9 @@ USES = {
     "RD_MAX_TICKS": r"\brd_on_tick\(\w+\)",
 }
 
+# each function has one place, however often it asks
+LATER = re.compile(r"\brd_after\((?!int )[^;]*?(\w+)\)(?=[;) ])")
+
 
 def test_room_for_every_plugin():
     for limit, call in USES.items():
@@ -28,6 +31,14 @@ def test_room_for_every_plugin():
         used = len(re.findall(call, SOURCES))
         assert 0 < used <= room, f"{limit} is {room}, the plugins use {used}"
         print(f"{limit}: {used} of {room}")
+
+
+def test_room_for_every_later_call():
+    room = int(re.search(r"#define RD_MAX_AFTER (\d+)", SOURCES).group(1))
+    called = {name for line in SOURCES.splitlines() for name in LATER.findall(line)}
+    assert {"onk_run_step", "bar_step", "edit_step", "palette_show", "draw_page_again"} <= called
+    assert len(called) <= room, f"RD_MAX_AFTER is {room}, but these can wait at once: {sorted(called)}"
+    print(f"RD_MAX_AFTER: {len(called)} of {room}")
 
 
 def test_room_for_every_file():
@@ -41,4 +52,5 @@ def test_room_for_every_file():
 
 if __name__ == "__main__":
     test_room_for_every_plugin()
+    test_room_for_every_later_call()
     test_room_for_every_file()

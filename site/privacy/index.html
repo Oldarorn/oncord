@@ -46,7 +46,7 @@
 <main class="page">
   <h1>oncord and your privacy</h1>
   <p class="lead">oncord runs on your own PC. We don't get your messages, your password or your login.</p>
-  <p>Last changed on 25 December 2026.</p>
+  <p>Last changed on 29 December 2026.</p>
   <ul>
     <li>There is no oncord account.</li>
     <li>By itself, oncord only loads its badges and its updates.</li>
@@ -72,6 +72,7 @@
     <li><b>SpotifyControls and SpotifyShareCommands:</b> use the Spotify account you connected to Discord to ask Spotify about songs and press its buttons.</li>
     <li><b>GifProviderSwitcher:</b> Giphy gets your GIF searches and your key.</li>
     <li><b>EditUsers:</b> loads the picture links you put in.</li>
+    <li><b>petpet:</b> loads the picture when you give it a link.</li>
     <li><b>ReverseImageSearch and ReplaceGoogleSearch:</b> open the picture or text you picked in a search engine.</li>
   </ul>
   <p><b>Your own plugins:</b> plugins you add yourself can do anything on your PC, and oncord doesn't check them. Only use ones you trust.</p>
@@ -79,9 +80,11 @@
   <h2>What stays on my PC?</h2>
   <p>Most of what Discord sends and gets passes through oncord on your PC, because plugins need that. oncord saves this in your user folder:</p>
   <ul>
-    <li><b>Settings</b> in <code>.config/oncord</code>, with the keys you gave to plugins as normal text. Some plugins keep more there, like RelationshipNotifier a list of your friends and servers, and Translate its translations until the next start.</li>
+    <li><b>Settings</b> in <code>.config/oncord</code>, with the keys you gave to plugins as normal text. Some plugins keep more there, like RelationshipNotifier a list of your friends and servers, SilenceUsers the people you silenced, and Translate its translations until the next start.</li>
     <li><b>A log</b> in <code>.local/share/oncord</code>, with errors, your plugins and sometimes IDs of channels or people. It's made to leave out messages, passwords and your login, but look through it before you share it.</li>
+    <li><b>Your streaks</b>, there too, if you turn on Streaks: your ID, the IDs of people you have DMs with, and the days you and they wrote.</li>
     <li><b>Downloaded lists and pictures</b>, there and in <code>.cache/oncord</code>.</li>
+    <li><b>Pictures you choose</b> for Themes and CursorBuddy: a smaller copy, in <code>.local/share/oncord</code>. They are never sent to Discord.</li>
   </ul>
   <p>MessageLogger keeps deleted messages in memory, not in a file of its own. NoTrack is on from the start and blocks Discord's usage data, except a few events that count towards badges and some crash reports.</p>
 

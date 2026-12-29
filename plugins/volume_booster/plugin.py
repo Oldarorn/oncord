@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's VolumeBooster, GPL-3.0-or-later.
 """Raises the limit of the user and stream volume sliders from 200% to 400%. The media engine stops at 200%, so
 native.c does the rest itself."""
 

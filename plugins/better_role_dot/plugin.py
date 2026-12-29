@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's BetterRoleDot, GPL-3.0-or-later.
 """Copies a role's colour with a click on its dot in a profile (native.c), or from the role's right-click menu, there
 all of them for a gradient."""
 

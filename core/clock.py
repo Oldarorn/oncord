@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """What oncord reads from the synced settings: how Discord writes times and dates (13:12 or 1:12 PM, 24 Dec or 12/24),
-your status, and whether it may show your activity."""
+its theme, your status, and whether it may show your activity."""
 
 import base64
 
@@ -9,7 +9,8 @@ import logins
 import settings_proto
 import volumes
 
-APPEARANCE, HOUR_CYCLE = 13, 9  # field numbers
+APPEARANCE, THEME, HOUR_CYCLE = 13, 1, 9  # field numbers
+DARK, LIGHT, DARKER, MIDNIGHT = 1, 2, 3, 4
 LOCALIZATION, LOCALE, TEXT = 12, 1, 1
 STATUS, PICKED, SHOW_ACTIVITY, ON = 11, 1, 3, 1
 AUTO, HOURS_12, HOURS_24 = 0, 1, 2
@@ -31,7 +32,7 @@ def american():
 
 
 def _yours(account=None):
-    return _accounts.setdefault(account or logins.this_account(), {"sharing": True, "status": None})
+    return _accounts.setdefault(account or logins.this_account(), {"sharing": True, "status": None, "theme": None})
 
 
 def sharing_activity(account=None):
@@ -42,6 +43,15 @@ def sharing_activity(account=None):
 def saved_status(account=None):
     """The status that was picked in Discord, or None if it isn't known."""
     return _yours(account)["status"]
+
+
+def theme(account=None):
+    """Discord's own, DARK to MIDNIGHT, or None if it isn't known. Of any account if they all have the same."""
+    account = account or logins.this_account()
+    if account:
+        return _yours(account)["theme"]
+    every = {own["theme"] for own in _accounts.values()} - {None}
+    return every.pop() if len(every) == 1 else None
 
 
 def _last(message, number, kind):
@@ -57,6 +67,8 @@ def learn(packed):
     look = _last(data, APPEARANCE, settings_proto.BYTES)
     if look is not None:
         new["cycle"] = _last(look, HOUR_CYCLE, settings_proto.VARINT) or AUTO
+        number = _last(look, THEME, settings_proto.VARINT) or DARKER
+        _yours()["theme"] = number if number in (DARK, LIGHT, DARKER, MIDNIGHT) else None
     status = _last(data, STATUS, settings_proto.BYTES)
     if status is not None:
         show = _last(status, SHOW_ACTIVITY, settings_proto.BYTES)  # left out: never changed, so on
@@ -89,7 +101,7 @@ def on_dispatch(event, d):
     if not isinstance(d, dict):
         return
     if event == "READY" and isinstance(d.get("user_settings_proto"), str):
-        _yours().update(sharing=True, status="online")  # what is left out was never changed
+        _yours().update(sharing=True, status="online", theme=DARKER)  # what is left out was never changed
         learn(d["user_settings_proto"])
     elif event == "USER_SETTINGS_PROTO_UPDATE" and isinstance(d.get("settings"), dict):
         settings = d["settings"]

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's CopyFileContents, GPL-3.0-or-later.
 """A button on messages with text files that copies their text."""
 
 from logs import log, what

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's MutedServersActivityBadge, GPL-3.0-or-later.
 """Keeps the activity badge (voice, streams, stages, activities) on a muted server's icon. native.c patches Phoenix
 when it starts, so a switch needs a restart."""
 

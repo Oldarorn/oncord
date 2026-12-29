@@ -110,14 +110,17 @@ def test_connections():
 
 
 def test_settings_file_and_backup():
-    """Neither asks, and somebody's yes isn't part of a backup."""
+    """The file doesn't ask. A backup can't switch one on, and somebody's yes isn't part of it."""
     save({"plugins": {"Decor": True}, "risks_agreed": ["Decor"]})
     assert plugin_switch.is_enabled(P["Decor"], settings_store.settings())
     data = json.loads(backup._snapshot(settings_store.settings()))
     assert data["settings"] == {"plugins": {"Decor": True}}
     now = {"plugins": {}, "risks_agreed": ["FakeNitro"]}
     backup._merge(now, data["settings"])
-    assert now == {"plugins": {"Decor": True}, "risks_agreed": ["FakeNitro"]}
+    assert now == {"plugins": {"Decor": False}, "risks_agreed": ["FakeNitro"]}
+    now = {"plugins": {"Decor": True}, "risks_agreed": ["Decor"]}
+    backup._merge(now, data["settings"])
+    assert now == {"plugins": {"Decor": True}, "risks_agreed": ["Decor"]}
 
 
 def test_own_plugins():

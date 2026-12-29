@@ -4,7 +4,8 @@ Switch a plugin in **Settings → oncord → Plugins**. Its own settings are beh
 entries to Discord's right-click menus, under **oncord ▸**. Plugins start off, except the few marked "on by default".
 
 A plugin marked **RISKY** has a risk of its own, and the mark says which. oncord asks you once before you switch it on there, and it
-stays off until you say yes. If it's already on, it stays on. In `settings.json` or from a backup it goes on without the question.
+stays off until you say yes. If it's already on, it stays on. In `settings.json` it goes on without the question.
+A backup can't switch it on: it stays off after a restore, and oncord says so.
 
 **Copy Plugins List** at the top of that page copies your versions, your system and which plugins are on, for a bug report.
 
@@ -12,15 +13,15 @@ You can write plugins yourself and test them on a normal install: [writing-plugi
 
 A plugin that is only about looks never changes your name, avatar or profile for other people.
 
-Most are ports of [Vencord](https://github.com/Vendicated/Vencord) plugins, rewritten for Phoenix. The third column links to the
-original. What differs is in [vencord-plugins.md](vencord-plugins.md).
+Most are ports of [Vencord](https://github.com/Vendicated/Vencord) plugins, rewritten for Phoenix. A few
+ideas are from [Equicord](https://github.com/Equicord/Equicord). The third column links to the original. What differs is in [vencord-plugins.md](vencord-plugins.md).
 
 In the notes, "native" means that it needs oncord's native part, which works on x86-64 Windows and Linux and on Apple silicon Macs.
 "Restart" means that it takes effect when Discord starts again.
 
 ## Chat
 <!-- gen:chat -->
-| Plugin | What it does | Vencord's | Notes |
+| Plugin | What it does | Original | Notes |
 |---|---|---|---|
 | **AddAttachments** | Adds files to a message you've already sent | [addAttachments](https://github.com/Vendicated/Vencord/tree/main/src/plugins/addAttachments) | native |
 | **BetterGifAltText** | Describes GIFs by their name or tags instead of the word GIF. Screen readers read it out, nothing changes on screen | [betterGifAltText](https://github.com/Vendicated/Vencord/tree/main/src/plugins/betterGifAltText) |  |
@@ -28,6 +29,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 | **BetterSearch** | Adds hidden search filters, such as repliedToUserId and mentionEveryone. Type them into Discord's search | [betterSearch](https://github.com/Vendicated/Vencord/tree/main/src/plugins/betterSearch) |  |
 | **BetterUploadButton** | Opens the file picker when you click the plus button in the chat bar | [betterUploadButton](https://github.com/Vendicated/Vencord/tree/main/src/plugins/betterUploadButton) | native |
 | **CharacterCounter** | Counts the characters of your message in the chat bar | [characterCounter](https://github.com/Vendicated/Vencord/tree/main/src/plugins/characterCounter) | native |
+| **ClipUpload** | ⚠ **RISKY:** Tells Discord your video was recorded with its Clips feature, which isn't true. Sends a video file from your PC as a Discord clip. In the chat bar's "+": Send Video as Clip | [Equicord's](https://github.com/Equicord/Equicord/tree/main/src/equicordplugins/clipUpload.desktop) | native |
 | **CopyEmojiMarkdown** | Copies the text code of an emoji. Right-click the emoji itself in chat | [copyEmojiMarkdown](https://github.com/Vendicated/Vencord/tree/main/src/plugins/copyEmojiMarkdown) |  |
 | **CustomCommands** | Adds your own / commands, which send a saved message | [customCommands](https://github.com/Vendicated/Vencord/tree/main/src/plugins/customCommands) | first add your messages in its settings |
 | **Dearrow** | Replaces YouTube titles and thumbnails, and sends the video IDs to DeArrow | [dearrow](https://github.com/Vendicated/Vencord/tree/main/src/plugins/dearrow) |  |
@@ -61,13 +63,14 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 | **NoUnblockToJump** | Jumps to messages of blocked people without asking to unblock them | [noUnblockToJump](https://github.com/Vendicated/Vencord/tree/main/src/plugins/noUnblockToJump) | native, restart |
 | **OnePingPerDM** | Pings once per DM until you read it | [onePingPerDM](https://github.com/Vendicated/Vencord/tree/main/src/plugins/onePingPerDM) |  |
 | **petpet** | Makes a GIF of a hand petting someone's avatar or any picture. Type /petpet, or right-click a person, then oncord | [petpet](https://github.com/Vendicated/Vencord/tree/main/src/plugins/petpet) |  |
-| **PinDMs** | Sorts DMs into groups with a title, at the top of the DM list. Right-click a DM or group chat, then oncord | [pinDms](https://github.com/Vendicated/Vencord/tree/main/src/plugins/pinDms) | native |
+| **PinDMs** | Sorts DMs into groups with a title, at the top of the DM list. Right-click a DM, a group chat or an empty spot in the DM list | [pinDms](https://github.com/Vendicated/Vencord/tree/main/src/plugins/pinDms) | native |
 | **PreviewMessage** | Shows you your message as it will look, before you send it. Type something, then click the eye in the chat bar | [previewMessage](https://github.com/Vendicated/Vencord/tree/main/src/plugins/previewMessage) | native |
 | **QuickMention** | Starts a mention of a message's author with a button on it | [quickMention](https://github.com/Vendicated/Vencord/tree/main/src/plugins/quickMention) | native |
 | **QuickReply** | Starts replies and edits from the keyboard. Press Ctrl and Up to reply, and Shift with them to edit | [quickReply](https://github.com/Vendicated/Vencord/tree/main/src/plugins/quickReply) | native |
 | **ReplyTimestamp** | Shows when the message being replied to was sent | [replyTimestamp](https://github.com/Vendicated/Vencord/tree/main/src/plugins/replyTimestamp) | native |
 | **RevealSpoilers** | Shows other people's messages with their spoilers already open | [revealAllSpoilers](https://github.com/Vendicated/Vencord/tree/main/src/plugins/revealAllSpoilers) |  |
 | **SendTimestamps** | Turns times you write into timestamps for everyone's time zone | [sendTimestamps](https://github.com/Vendicated/Vencord/tree/main/src/plugins/sendTimestamps) | native |
+| **SilenceUsers** | Stops mentions by people you choose from pinging you in servers on this PC | [Equicord's](https://github.com/Equicord/Equicord/tree/main/src/equicordplugins/silenceUsers) | first right-click a person and pick Silence under oncord |
 | **SilentMessages** | Sends your next message without a notification | [silentMessageToggle](https://github.com/Vendicated/Vencord/tree/main/src/plugins/silentMessageToggle) | native, first click the bell in the chat bar |
 | **SpotifyShareCommands** | Shares the song you're playing with /track, /album and /artist | [spotifyShareCommands](https://github.com/Vendicated/Vencord/tree/main/src/plugins/spotifyShareCommands) | first connect Spotify to your Discord account |
 | **StickerPaste** | Puts the sticker you pick in the chat bar instead of sending it | [stickerPaste](https://github.com/Vendicated/Vencord/tree/main/src/plugins/stickerPaste) | native |
@@ -85,11 +88,12 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 
 ## Appearance
 <!-- gen:appearance -->
-| Plugin | What it does | Vencord's | Notes |
+| Plugin | What it does | Original | Notes |
 |---|---|---|---|
 | **AlwaysAnimate** | Plays animated emojis, GIFs and stickers whatever Discord's own settings say | [alwaysAnimate](https://github.com/Vendicated/Vencord/tree/main/src/plugins/alwaysAnimate) | native, restart |
 | **ClientTheme** | Tints Discord's backgrounds with a colour you pick. Drawn instead of a Nitro theme, if you have one on | [clientTheme](https://github.com/Vendicated/Vencord/tree/main/src/plugins/clientTheme) | native, first pick a colour in its settings |
 | **ColorSighted** | Turns status dots back into plain coloured circles | [colorSighted](https://github.com/Vendicated/Vencord/tree/main/src/plugins/colorSighted) | native, restart |
+| **CursorBuddy** | Adds a small cat or your own picture that follows your mouse | [Equicord's](https://github.com/Equicord/Equicord/tree/main/src/equicordplugins/cursorBuddy) | native |
 | **DontRoundMyTimestamps** | Counts only whole units in relative times, so 7.6 years is 7 and not 8 | [dontRoundMyTimestamps](https://github.com/Vendicated/Vencord/tree/main/src/plugins/dontRoundMyTimestamps) | native, restart |
 | **HideActivities** | Hides what other people are playing or listening to |  |  |
 | **IrcColors** | Gives everyone a name colour of their own, in chat and the member list | [ircColors](https://github.com/Vendicated/Vencord/tree/main/src/plugins/ircColors) | native |
@@ -109,7 +113,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 
 ## Privacy
 <!-- gen:privacy -->
-| Plugin | What it does | Vencord's | Notes |
+| Plugin | What it does | Original | Notes |
 |---|---|---|---|
 | **AnonymiseFileNames** | Gives the files you upload random names | [anonymiseFileNames](https://github.com/Vendicated/Vencord/tree/main/src/plugins/anonymiseFileNames) | native |
 | **BetterSessions** | Tells you when a new device logs in to your account, and gives devices a name | [betterSessions](https://github.com/Vendicated/Vencord/tree/main/src/plugins/betterSessions) |  |
@@ -125,7 +129,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 
 ## Voice
 <!-- gen:voice -->
-| Plugin | What it does | Vencord's | Notes |
+| Plugin | What it does | Original | Notes |
 |---|---|---|---|
 | **BiggerStreamPreview** | Opens a stream's preview picture at full size. Right-click someone who is streaming | [biggerStreamPreview](https://github.com/Vendicated/Vencord/tree/main/src/plugins/biggerStreamPreview) |  |
 | **CallTimer** | Shows how long you've been in the current call | [callTimer](https://github.com/Vendicated/Vencord/tree/main/src/plugins/callTimer) | native |
@@ -141,7 +145,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 
 ## Servers & Members
 <!-- gen:servers_members -->
-| Plugin | What it does | Vencord's | Notes |
+| Plugin | What it does | Original | Notes |
 |---|---|---|---|
 | **BetterFolders** | Opens server folders in their own bar beside the server list, one at a time | [betterFolders](https://github.com/Vendicated/Vencord/tree/main/src/plugins/betterFolders) | native |
 | **BetterRoleContext** | Adds copying a role's colour and opening its icon to the role menu. Right-click a role in a profile | [betterRoleContext](https://github.com/Vendicated/Vencord/tree/main/src/plugins/betterRoleContext) | native |
@@ -167,7 +171,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 
 ## Profiles
 <!-- gen:profiles -->
-| Plugin | What it does | Vencord's | Notes |
+| Plugin | What it does | Original | Notes |
 |---|---|---|---|
 | **AccountPanelServerProfile** | Opens your profile in the open server when you right-click your account. Open a server, then right-click your avatar at the bottom left | [accountPanelServerProfile](https://github.com/Vendicated/Vencord/tree/main/src/plugins/accountPanelServerProfile) | native |
 | **AlwaysExpandRoles** | Opens profiles with the full list of roles | [alwaysExpandRoles](https://github.com/Vendicated/Vencord/tree/main/src/plugins/alwaysExpandRoles) | native, restart |
@@ -183,6 +187,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 | **PlatformIndicators** | Shows which devices people are online on | [platformIndicators](https://github.com/Vendicated/Vencord/tree/main/src/plugins/platformIndicators) | native |
 | **ReviewDB** | Shows reviews from ReviewDB, which gets the ID of whoever you look up. Click See Reviews in someone's profile | [reviewDB](https://github.com/Vendicated/Vencord/tree/main/src/plugins/reviewDB) | native |
 | **ShowConnections** | Shows the accounts someone linked to their profile | [showConnections](https://github.com/Vendicated/Vencord/tree/main/src/plugins/showConnections) | native |
+| **Streaks** | Shows on profiles how many days in a row you both wrote in your DM. It only counts messages that Discord loads while it's on | [Equicord's](https://github.com/Equicord/Equicord/tree/main/src/equicordplugins/streaks) |  |
 | **UnlockedAvatarZoom** | Lets you zoom in further when you crop an avatar | [unlockedAvatarZoom](https://github.com/Vendicated/Vencord/tree/main/src/plugins/unlockedAvatarZoom) | native, restart |
 | **USRBG** | Shows free profile banners from the USRBG project | [usrbg](https://github.com/Vendicated/Vencord/tree/main/src/plugins/usrbg) | restart |
 | **ViewIcons** | Shows avatars, banners and icons big. Right-click a person, server or message, then oncord | [viewIcons](https://github.com/Vendicated/Vencord/tree/main/src/plugins/viewIcons) | native |
@@ -190,7 +195,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 
 ## Utility
 <!-- gen:utility -->
-| Plugin | What it does | Vencord's | Notes |
+| Plugin | What it does | Original | Notes |
 |---|---|---|---|
 | **AlwaysTrust** | ⚠ **RISKY:** Takes away Discord's warning, so a bad link opens on the first click. Opens web links without asking if you're sure | [alwaysTrust](https://github.com/Vendicated/Vencord/tree/main/src/plugins/alwaysTrust) | native, restart |
 | **AutoDndWhilePlaying** | Changes your status while a game runs and puts it back afterwards. Choose the games and apps in its settings | [autoDndWhilePlaying](https://github.com/Vendicated/Vencord/tree/main/src/plugins/autoDndWhilePlaying.discordDesktop) |  |
@@ -209,7 +214,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 
 ## Developer
 <!-- gen:developer -->
-| Plugin | What it does | Vencord's | Notes |
+| Plugin | What it does | Original | Notes |
 |---|---|---|---|
 | **ContextMenuAPI** | Lets plugins add to the menus of people, servers, roles, groups and channels | [ContextMenuAPI](https://github.com/Vendicated/Vencord/blob/main/src/plugins/_api/contextMenu.ts) | native, on by default |
 | **MessageButtonsAPI** | Lets plugins add buttons to messages and notes under them | [MessagePopoverAPI](https://github.com/Vendicated/Vencord/blob/main/src/plugins/_api/messagePopover.ts) | native, on by default |

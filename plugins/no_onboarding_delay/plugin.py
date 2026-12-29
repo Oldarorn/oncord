@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NoOnboardingDelay, GPL-3.0-or-later.
 """Opens a new server's questions without the 3 seconds of welcome."""
 
 NAME = "NoOnboardingDelay"

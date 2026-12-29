@@ -59,13 +59,15 @@ def test_parity_spotify_controls():
             return 200, PLAYER
         return 204, None
 
-    def refused(request, timeout):
+    def refused(request, timeout, follow):
+        assert not follow, "the token stays with Spotify"
+
         body = io.BytesIO(b'{"error": {"status": 403, "reason": "PREMIUM_REQUIRED"}}')
         raise urllib.error.HTTPError(request.full_url, 403, "Forbidden", {}, body)
 
-    real_open, s.urllib.request.urlopen = s.urllib.request.urlopen, refused
+    real_open, s.web.open_url = s.web.open_url, refused
     status, data = s.spotify("PUT", s.API_BASE + "/play", "T")
-    s.urllib.request.urlopen = real_open
+    s.web.open_url = real_open
     assert status == 403 and s.needs_premium(data) and not s.needs_premium(None)
 
     s.api = fake_api

@@ -31,6 +31,7 @@ from oncord_api import (
     someone_else,
     top_messages,
 )
+from texts import one_line
 
 NAME = "ShowMeYourName"
 DESCRIPTION = "Shows other people's usernames next to nicknames or in place of them"
@@ -83,13 +84,13 @@ MESSAGE_PATHS = re.compile(r"/messages|/pins")
 friend_nicks = {}  # user id -> your nickname for that friend
 FILE = chat_rows.ChatFile("show-me-your-name")
 SEP = "\x1f"
-CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+MOST_NAMES = 50  # of one person
 _drawn = {"asked": -1e9, "on": False, "new": False}
 written = Recent(5000)  # user id -> {a name we wrote for them: [what is before their nickname in it, what is after]}
 WRITTEN = data_dir() / "written-names.txt"  # the same, as Phoenix keeps them when oncord starts again
 _file = LineFile()
 FRIEND_PATH = re.compile(r"^/users/@me/relationships/(\d+)$")
-dm_channels = set()
+dm_channels = Recent(20_000)
 
 
 def note_relationship(r):
@@ -106,7 +107,7 @@ def note_relationship(r):
 
 def note_channel(c):
     if isinstance(c, dict) and c.get("id") and c.get("type") in (1, 3):
-        dm_channels.add(c["id"])
+        dm_channels[c["id"]] = True
 
 
 def in_dm(m):
@@ -158,7 +159,7 @@ def parts(m):
         return ["", "", "", ""]
     author = m["author"]
     names = (author["username"], author.get("global_name"), friend_nicks.get(author.get("id")), in_dm(m) and "1")
-    return [CONTROL.sub(" ", str(x or "")) for x in names]
+    return [one_line(x or "") for x in names]
 
 
 def note(m):
@@ -196,7 +197,8 @@ def keep(uid):
 
 def note_written(uid, name, around):
     if written.get(uid, {}).get(name) != around:
-        written[uid] = {**written.get(uid, {}), name: around}
+        names = {**written.get(uid, {}), name: around}
+        written[uid] = dict(list(names.items())[-MOST_NAMES:])
         keep(uid)
 
 
@@ -274,7 +276,7 @@ def on_dispatch(event, data):
         return False
     if event in ("MESSAGE_CREATE", "MESSAGE_UPDATE"):
         if not data.get("guild_id") and data.get("channel_id"):
-            dm_channels.add(data["channel_id"])  # no guild_id on a gateway message: a DM
+            dm_channels[data["channel_id"]] = True  # no guild_id on a gateway message: a DM
         changed = fix_message(data)
         write()
         return changed

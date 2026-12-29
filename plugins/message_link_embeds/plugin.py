@@ -13,6 +13,7 @@ import re
 import threading
 import time
 
+import blocked_people
 import hidden_channels
 import oncord_guilds
 from logs import log
@@ -81,9 +82,9 @@ SMALL_MAX = 300  # characters
 
 cache = Recent(KEEP)  # (channel id, message id) -> message, or None (Discord won't show it)
 seen = Recent(KEEP)  # (channel id, message id) -> message
-channels = {}  # channel id -> {"name", "type", "guild_id", "recipients"}
+channels = Recent(100_000)  # channel id -> {"name", "type", "guild_id", "recipients"}
 guilds = {}  # server id -> name
-guild_of = {}  # channel id -> server id (a message list doesn't say)
+guild_of = Recent(100_000)  # channel id -> server id (a message list doesn't say)
 lock = threading.Lock()
 lookups = OpenLookups(NAME, lock)  # (channel id, message id)
 budget = Budget(PER_HOUR)
@@ -165,7 +166,9 @@ def small(body, text, shown):
 
 
 def make_embed(link_gid, cid, mid, linked):
-    """None for a message of components without a text."""
+    """None for a message of components without a text, and of somebody you blocked."""
+    if blocked_people.wrote(linked):
+        return None
     body = linked
     if not body.get("content") and not body.get("attachments") and body.get("message_snapshots"):
         snap = (body["message_snapshots"][0] or {}).get("message")  # a forward

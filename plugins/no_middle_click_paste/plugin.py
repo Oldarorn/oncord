@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NoMiddleClickPaste, GPL-3.0-or-later.
 """Keeps a middle click from pasting the primary selection."""
 
 NAME = "NoMiddleClickPaste"

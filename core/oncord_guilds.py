@@ -8,6 +8,7 @@ import time
 import logins
 import oncord_api
 from discord_data import OBFUSCATED
+from plugin_tools import Recent
 
 THREAD_TYPES = (10, 11, 12)
 ADMINISTRATOR = 1 << 3
@@ -23,7 +24,7 @@ my_roles = {}  # id of an account of yours -> {guild id: {role id}}, from your o
 voice = {}  # user id -> (guild id, or None for a DM call, channel id)
 voice_off = {}  # user id -> "deaf" or "muted", also after they left
 me = {"id": None}
-role_homes = {}  # role id -> guild id
+role_homes = Recent(200_000)  # role id -> guild id
 gone = set()  # servers you left: late events for them are ignored
 _asked = {}  # what was asked for -> when it may be asked for again (monotonic)
 

@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from native_c import CC, ROOT
 
 if CC is None or sys.platform != "linux" or platform.machine() != "x86_64":
-    print("skipped: the native sources only compile here on 64-bit Linux")
+    print("SKIPPED: the native sources only compile here on 64-bit Linux")
     sys.exit(0)
 
 r = subprocess.run(

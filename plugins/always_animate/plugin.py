@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's AlwaysAnimate, GPL-3.0-or-later.
 """Keeps animated emojis, GIFs, stickers, avatars, server icons and server banners moving. Phoenix plays only what is
 on screen, and nothing with reduced motion on."""
 

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NoTrack, GPL-3.0-or-later.
 """Blocks Discord's analytics and metrics. With allowBadgeTracking the events that badges count stay in: games, and
 your own streams. Crash reports sent straight to sentry.io don't pass oncord's proxy."""
 

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's LoadingQuotes, GPL-3.0-or-later.
 """Shows oncord's own lines, or yours, on the connecting screen instead of Phoenix's tip."""
 
 from oncord_api import define_settings

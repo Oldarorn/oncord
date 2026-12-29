@@ -12,6 +12,7 @@ import logins
 import paths
 from files import until_written, write_atomic
 from logs import log, what
+from texts import one_line, settled
 
 # the first character of a line; without one it's a plugin's switch
 OPTION, SETTING, ABOUT = "@", "%", "#"
@@ -92,22 +93,41 @@ def notices_active():
     return not (known and "InAppNotices" in known.off) and _alive(NOTICES_ACTIVE)
 
 
+def notices_covered():
+    """Is a page of Discord's Settings open, which covers them? They'd wait until it closes."""
+    try:
+        pid = -int(NOTICES_ACTIVE.read_text(encoding="utf-8").split()[0])
+    except (OSError, ValueError, IndexError):
+        return False
+    return pid > 0 and _running(pid)
+
+
+def _takes_seconds():
+    """A Phoenix that still runs an oncord from before 0.2.9 would show them as text."""
+    try:
+        return "seconds" in NOTICES_ACTIVE.read_text(encoding="utf-8").split()
+    except (OSError, ValueError):
+        return False
+
+
 def plugin_active(name):
     """Does a running Phoenix draw this plugin's native part?"""
     return _alive(DIR / f"native-{name}-active")
 
 
-def notice(title, body="", wait=0.0):
-    """False if no Phoenix draws them. wait: seconds to give one that is still starting."""
+def notice(title, body="", wait=0.0, seconds=0, covered=False):
+    """False if no Phoenix draws them. wait: seconds to give one that is still starting. seconds: how long it stays, 0
+    for as long as its text needs. covered: also if it can only be seen once Discord's Settings close."""
     end = time.monotonic() + wait
-    while not notices_active():
+    while not (notices_active() or (covered and notices_covered())):
         if time.monotonic() >= end:
             return False
         time.sleep(0.25)
     title, body = clean(title)[:NOTICE_CHARS], clean(body)
     if len(body) > NOTICE_CHARS:  # a plugin may pass a whole file
         body = body[: NOTICE_CHARS - 1].rstrip() + "\u2026"
-    line = f"{title}\t{body}\n"
+    title, body = settled(title), settled(body)
+    line = f"{title}\t{body}\t{int(seconds)}\n" if seconds and _takes_seconds() else f"{title}\t{body}\n"
     try:
         DIR.mkdir(parents=True, exist_ok=True)
         big = NOTICES.exists() and NOTICES.stat().st_size > NOTICES_MAX
@@ -142,7 +162,7 @@ def trim_notices():
     """For what a proxy that crashed left there."""
     try:
         left = NOTICES.read_bytes() if NOTICES.exists() else b""
-        if left and notices_active():
+        if left and (notices_active() or notices_covered()):
             _later(_blank, 0, left)
         elif left:
             NOTICES.write_bytes(b"")
@@ -155,7 +175,7 @@ def _alive(path):
         pid = int(path.read_text(encoding="utf-8").split()[0])
     except (FileNotFoundError, ValueError, IndexError):
         return False
-    return pid > 0 and _running(pid)  # 0: written by a Phoenix that gave up
+    return pid > 0 and _running(pid)  # 0: it gave up. Below 0: notices_covered()
 
 
 def _running(pid):
@@ -188,7 +208,7 @@ def _alive_nt(pid):
 
 def clean(text):
     # the C side splits on tabs and lines
-    return " ".join(str(text).split())
+    return " ".join(one_line(text).split())
 
 
 def _line(prefix, *fields):
@@ -254,7 +274,7 @@ def _write_menu():
         if when not in ("hide", "show"):
             when = ""
         used = 5 if needs or place else 3 if unless else 2 if when else 1 if menu != "message" else 0
-        fields = [plugin, action, label, icon or "", *(menu, when, unless, needs, place)[:used]]
+        fields = [plugin, action, settled(label), icon or "", *(menu, when, unless, needs, place)[:used]]
         lines.append("\t".join(clean(x) for x in fields) + "\n")
     text = "".join(lines)
     path = menu_path()
@@ -346,7 +366,7 @@ def _apply(line, names, options):
     if kind == MENU_CLICK and (
         len(fields) == 4
         or len(fields) == 5
-        and fields[4].strip() in ("user", "server", "role", "group", "channel", "button", "hover")
+        and fields[4].strip() in ("user", "server", "role", "group", "channel", "dms", "button", "hover")
     ):
         hooks["menu_click"](*fields[:2], *(f.strip() for f in fields[2:]))
         return False

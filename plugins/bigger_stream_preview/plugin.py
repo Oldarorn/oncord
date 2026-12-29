@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's BiggerStreamPreview, GPL-3.0-or-later.
 """Opens the preview picture of someone's stream in Discord's picture viewer, else in your browser. Who streams comes
 from the gateway's voice states."""
 
-from oncord_api import api, download, known_user, menu_update, open_link, user_menu, who
+from oncord_api import Recent, api, download, known_user, menu_update, open_link, user_menu, who
 
 NAME = "BiggerStreamPreview"
 DESCRIPTION = "Opens a stream's preview picture at full size"
@@ -13,7 +14,7 @@ RESTART_NEEDED = False
 LIMIT = 10 * 1024 * 1024  # bytes
 
 streams = {}  # user id -> stream key ("guild:g:c:u" or "call:c:u")
-names = {}  # user id -> name
+names = Recent(20_000)  # user id -> name
 
 
 def note(vs, guild_id=None):

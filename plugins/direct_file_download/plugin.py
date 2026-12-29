@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's DirectFileDownload, GPL-3.0-or-later.
 """Saves files from messages in Downloads. native.c gives on_command the link that Phoenix was about to open in the
 browser."""
 

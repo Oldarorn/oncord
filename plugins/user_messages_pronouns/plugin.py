@@ -14,6 +14,7 @@ import chat_rows
 from oncord_api import (
     MESSAGE_LISTS,
     MessageCopies,
+    Recent,
     define_settings,
     fits,
     is_message,
@@ -54,9 +55,9 @@ SEP = "• "
 COLOR = "949ba4"  # Discord's muted text grey
 KEEP = 2000
 
-global_pronouns = {}  # user id -> pronouns
-guild_pronouns = {}  # (server id, user id) -> pronouns
-guild_of = {}  # channel id -> server id
+global_pronouns = Recent(20_000)  # user id -> pronouns
+guild_pronouns = Recent(20_000)  # (server id, user id) -> pronouns
+guild_of = Recent(100_000)  # channel id -> server id
 lock = threading.Lock()
 recent = MessageCopies(lock, KEEP)
 

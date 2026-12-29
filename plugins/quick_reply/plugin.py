@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's QuickReply, GPL-3.0-or-later.
 """Replies to and edits messages from the keyboard.
 Ctrl+Up and Ctrl+Down walk the messages to reply to, with Shift your own to edit. On macOS it's Cmd instead
 of Ctrl."""

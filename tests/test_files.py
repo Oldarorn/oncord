@@ -68,6 +68,21 @@ def test_broken_settings_are_kept():
     assert "Mine" in oncord.CONFIG.with_name("settings.broken.json").read_text(encoding="utf-8")
 
 
+def test_a_part_of_the_wrong_kind_is_kept():
+    kept = oncord.CONFIG.with_name("settings.broken.json")
+    kept.write_text("older")
+    oncord.CONFIG.write_text('{"plugins": [], "config": {"A": {"b": 1}}}')  # nothing is lost with that one
+    oncord.set_plugin("Other", True)
+    assert kept.read_text(encoding="utf-8") == "older"
+    was = '{"plugins": ["Mine"], "config": {"A": {"b": 1}}}'
+    oncord.CONFIG.write_text(was)
+    assert oncord.settings()["plugins"] == {} and oncord.CONFIG.read_text(encoding="utf-8") == was
+    oncord.set_plugin("Other", True)
+    now = json.loads(oncord.CONFIG.read_text(encoding="utf-8"))
+    assert now == {"plugins": {"Other": True}, "config": {"A": {"b": 1}}}, now
+    assert kept.read_text(encoding="utf-8") == was
+
+
 def test_unreadable_settings_are_left_alone():
     oncord.CONFIG.write_text(json.dumps({"plugins": {"Mine": True}}))
 

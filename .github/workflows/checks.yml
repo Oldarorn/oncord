@@ -1,9 +1,9 @@
-# Builds the native parts and runs the tests on Linux and Windows, x86-64 and ARM64. For a push to `dev`,
-# beta.yml runs these. Macs have their own (macos-check.yml): GitHub often has none free.
+# Builds the native parts and runs the tests on Linux and Windows, x86-64 and ARM64. beta.yml
+# runs these too. Macs have their own (macos-check.yml): GitHub often has none free.
 name: Checks
 on:
   push:
-    branches-ignore: [dev]
+    branches: ["**"]
     tags: ["**"]
   workflow_dispatch:
   workflow_call:

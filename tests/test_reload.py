@@ -25,7 +25,7 @@ def test_reload():
     native = sys.modules["oncord_native"]
 
     second = load_script(ADDON)
-    for hook in ("request", "response", "responseheaders", "websocket_message", "websocket_end"):
+    for hook in ("request", "response", "responseheaders", "websocket_message", "websocket_end", "next_layer"):
         assert callable(getattr(second, hook)) and getattr(second, hook) is not getattr(first, hook)
     new = sys.modules["oncord_api"]
     assert new is not api and new.API_HEADERS == {"authorization": "TOKEN"} and new.my_id() == "42"

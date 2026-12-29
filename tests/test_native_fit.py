@@ -15,7 +15,7 @@ from native_c import CC, FILES, KNOWN, function, run
 from own_processes import only_ours
 
 if CC is None or sys.platform != "linux" or platform.machine() != "x86_64":
-    print("skipped: the native sources only run here on 64-bit Linux")
+    print("SKIPPED: the native sources only run here on 64-bit Linux")
     sys.exit(0)
 
 only_ours()  # it starts a program called like Phoenix

@@ -18,6 +18,7 @@ from oncord_api import (
     message_menu,
     watch_messages,
 )
+from texts import one_line
 
 NAME = "ImageFilename"
 DESCRIPTION = "Shows the file names of a message's pictures in a tooltip"
@@ -49,7 +50,7 @@ def split(link):
         host = parts.hostname
     except ValueError:
         return "", ""
-    return (host, unquote(parts.path.rpartition("/")[2])) if host else ("", "")
+    return (host, one_line(unquote(parts.path.rpartition("/")[2]))) if host else ("", "")
 
 
 def is_picture(name):

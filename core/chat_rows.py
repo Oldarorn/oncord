@@ -11,6 +11,8 @@ import host
 import paths
 from discord_data import created_ms  # noqa: F401
 from files import LineFile, until_written
+from plugin_tools import Recent
+from texts import one_line
 
 DIR = paths.config_dir()
 KEEP = 5000
@@ -32,7 +34,7 @@ class Message:
 class Model:
     def __init__(self):
         self.messages = collections.OrderedDict()
-        self.guild_of = {}
+        self.guild_of = Recent(200_000)  # channel id -> guild id
         self.opened = set()
 
     def note_guild(self, g):
@@ -113,7 +115,7 @@ class ChatFile:
         with lock:
             old = self.lines.pop(mid, None)
             if text is not None:
-                self.lines[mid] = str(text).replace("\t", " ").replace("\n", " ")
+                self.lines[mid] = one_line(text, sep=True)
                 while len(self.lines) > KEEP:
                     self.lines.popitem(last=False)
             changed = old != self.lines.get(mid)
@@ -124,8 +126,9 @@ class ChatFile:
 
     def option(self, key, value):
         with lock:
-            changed = self.options.get(key) != str(value)
-            self.options[key] = str(value)
+            value = one_line(value, sep=True)
+            changed = self.options.get(key) != value
+            self.options[key] = value
             self._whole |= changed
             return changed
 

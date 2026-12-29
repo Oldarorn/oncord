@@ -40,8 +40,9 @@ are lined up by hand: keep their columns.
 - Off until you switch it on, except NoTrack, the badges and what other plugins need. While off, it makes no requests.
 - Act only on what the user does. No automatic messages, reactions, status cycling, mass deletes or anything else that makes
   an account behave like a bot.
-- Nothing that gets round a paid Discord feature or makes Discord believe an account has one. FakeNitro is the one
-  exception: it sends emojis and stickers you'd need Nitro for as links to their pictures.
+- Nothing that gets round a paid Discord feature or makes Discord believe an account has one. There are exceptions:
+  FakeNitro sends emojis and stickers you'd need Nitro for as links to their pictures. Themes, FakeProfileThemes, USRBG and
+  Decor show looks like the ones Discord sells, but only to you or to people who use the same.
 - Nothing that hides your voice state from others while you still listen.
 - A plugin about looks never changes your profile for other people.
 - Data goes to another service only when that's the point of the plugin, and its description says so.
@@ -51,8 +52,8 @@ are lined up by hand: keep their columns.
 
 ## Branches and versions
 
-- `dev` is where changes go first. Each push that passes the checks on Linux and Windows becomes a beta, such as
-  `v0.2.3-beta.4`, for people who switched on **Get beta versions**. So push only what you'd run yourself.
+- `dev` is where changes go first. From time to time it becomes a beta, such as `v0.2.3-beta.4`, for people who
+  switched on **Get beta versions**. That is started by hand, once the checks have passed on Linux and Windows.
 - `VERSION` names the coming release (`0.2.3`), also on `dev`. Raise it there right after a release.
 - `main` has what is released. A `v0.2.3` tag on it makes the release that everyone gets.
 

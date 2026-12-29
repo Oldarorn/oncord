@@ -79,6 +79,22 @@ def test_dearrow():
     assert not shows("button", "Dearrow", "original", "2")
 
 
+def test_strange_answers():
+    try:
+        for answer, wanted in (
+            ([], (None, None)),
+            ({"titles": {"a": 1}, "thumbnails": "x"}, (None, None)),
+            ({"titles": [{"title": 5}], "thumbnails": [{"timestamp": "1&x=2"}]}, (None, None)),
+            ({"titles": [{"title": "Calm", "votes": "many"}], "thumbnails": [{"timestamp": 1.5}]}, "Calm"),
+        ):
+            da.download = lambda url, answer=answer, **_: json.dumps(answer).encode()
+            got = da.lookup("video-five5")
+            assert got == wanted or got[0] == wanted and "1.5" in got[1], (answer, got)
+    finally:
+        da.download = fake_download
+
+
 if __name__ == "__main__":
+    test_strange_answers()
     test_dearrow()
     print("DeArrow ok")

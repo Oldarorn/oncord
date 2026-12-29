@@ -5,7 +5,7 @@ python -c "import platform, sys; print(sys.version, platform.machine())"
 failed=""
 for t in tests/test_*.py plugins/*/test*.py; do
   if python "$t" > out.txt 2>&1; then
-    echo "ok    $t"
+    if grep -q "^SKIPPED:" out.txt; then echo "skip  $t"; else echo "ok    $t"; fi
     grep -iE "skipped|no C compiler" out.txt | sed 's/^/      /'
   else
     echo "FAIL  $t"; sed 's/^/      /' out.txt | tail -25

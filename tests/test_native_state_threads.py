@@ -10,7 +10,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from native_c import FILES, ROOT, run
 
 if sys.platform != "linux":
-    print("state threads: Linux only, skipped")
+    print("SKIPPED: Linux only")
     sys.exit(0)
 STATE = (ROOT / "preload" / "core" / "state.c").read_text(encoding="utf-8")
 HARNESS = r"""
@@ -76,7 +76,7 @@ code = HARNESS % {"files": FILES, "state": STATE}
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
     out = run(code, d)
 if out is None:
-    print("state threads: no C compiler, skipped")
+    print("SKIPPED: no C compiler")
     sys.exit(0)
 bad, asks, ns = (int(x) if i != 2 else float(x) for i, x in enumerate(out.split()[1:6:2]))
 assert bad == 0 and asks > 1000, out

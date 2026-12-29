@@ -138,8 +138,8 @@ a screenshot.
 
 For things more than one plugin does. Each header is included by the plugins that use it, puts its hooks in once and calls
 every plugin's callback; check your own `native_on()` there. Its first comment explains how it works. Copy the rows it
-needs from the example's `native.addr.h`. `profile.h` and `dialog.h` have a table of their own (`profile.addr.h`,
-`dialog.addr.h`): the plugin's `native.addr.h` only includes it.
+needs from the example's `native.addr.h`. `profile.h`, `dialog.h` and `follower.h` have a table of their own
+(`profile.addr.h` and so on): the plugin's `native.addr.h` only includes it.
 
 | Header | For | Example |
 |---|---|---|
@@ -148,9 +148,11 @@ needs from the example's `native.addr.h`. `profile.h` and `dialog.h` have a tabl
 | `message_text.h` | what is drawn for a message's text, which itself stays as it is | FakeNitro, MentionAvatars |
 | `run_colour.h` | the colour of a piece of a message's text, at every draw | MessageLogger, RoleColorEverywhere |
 | `redraw.h` | drawing a view again, and a timer on the UI thread | InAppNotices |
-| `overlay.h` | drawing over the whole window | Oneko |
+| `overlay.h` | drawing over the whole window | InAppNotices |
+| `follower.h` | the one figure that runs after the mouse | Oneko, CursorBuddy |
 | `panel.h` | rows above your account in the bottom left, and a button beside the microphone | CallTimer, GameActivityToggle |
 | `chat_bar.h` | icons in the chat bar, left of the gift | SilentTyping |
+| `plus_menu.h` | a row in the menu of the chat bar's "+" | ClipUpload, VoiceMessages |
 | `composer.h` | typing into the message box (sends nothing) | GifPaste |
 | `draft.h` | reading what is typed in it | PreviewMessage |
 | `sound.h` | recording and playing, 20 ms at a time, with what each system comes with | VoiceMessages |
@@ -202,7 +204,7 @@ pictures only in messages, pins, search results and the inbox. Elsewhere a box s
 Phoenix draws a view again only when that view says it changed. Call `rd_view(slot, cx)` in its render hook and
 `rd_redraw(slot)` when something is new. `rd_on_tick(fn)` runs `fn` about twice a second, `rd_after(ms, fn)` once. All of
 it is for the UI thread. Notify the view that draws the thing, not one around it. Slots in use: 0 `panel.h`, 1
-InAppNotices, 2 Oneko, 3 PinDMs, 4 and 5 the settings, 6 `member_list.h`, 7 `rail.h`, 8 to 10 `profile.h`, 11 `dialog.h`,
+InAppNotices, 2 `follower.h`, 3 PinDMs, 4 and 5 the settings, 6 `member_list.h`, 7 `rail.h`, 8 to 10 `profile.h`, 11 `dialog.h`,
 12 MemberCount.
 
 ### User panel rows
@@ -256,6 +258,12 @@ except those with `narrow`. Your table needs `CB_BOUNDS` for that. `click` gets 
 `composer_type()` (`composer.h`). While `fill` runs, `draft_text()` (`draft.h`) is what is typed. `cb_redraw()` draws the bar
 again. For a button that is one of the plugin's switches use `struct cb_switch`: its click calls the plugin's
 `on_command("on")` or `("off")`.
+
+### The + menu
+
+`plus_add(b, rows, "MyPlugin", fill, click)` puts a row in the menu of the chat bar's "+". `rows` says which numbers the six
+functions of `struct plus_at` have in your table. `fill` runs each time the menu opens: it names the entry and its place, or
+returns 0 for none. `click` gets the channel, and can hand it to Python with `panel_request()`.
 
 ### Profile sections
 

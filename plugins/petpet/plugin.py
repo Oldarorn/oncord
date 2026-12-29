@@ -165,7 +165,7 @@ def make(uid=None, link=None, size=SIZE, delay=DELAY, path=None):
         try:
             from PIL import Image
 
-            data = read(path) if path else download(link, timeout=15, limit=MAX_AVATAR)
+            data = read(path) if path else download(link, timeout=15, limit=MAX_AVATAR, anywhere=True)
             with Image.open(io.BytesIO(data)) as im:
                 im.draft("RGB", (2048, 2048))  # a huge JPEG is read smaller
                 gif = make_gif(im, size, delay)

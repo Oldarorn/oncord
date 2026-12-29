@@ -13,6 +13,7 @@ import unicodedata
 import urllib.error
 from datetime import datetime
 
+import blocked_people
 import dialogs
 import oncord_guilds
 import profile_lines
@@ -28,6 +29,7 @@ from oncord_api import (
     user_menu,
     who,
 )
+from texts import unmarked
 
 NAME = "ReviewDB"
 DESCRIPTION = "Shows reviews from ReviewDB, which gets the ID of whoever you look up"
@@ -45,14 +47,11 @@ MAX_BYTES = 2_000_000
 FRESH = 300  # seconds
 NO_WARNING = 2  # the API's flag for leaving out its warning
 SYSTEM = 3  # the type of a review that ReviewDB itself wrote
-BLOCKED = 2  # relationship type
 FACE = re.compile(r"https://cdn\.discordapp\.com/(?:avatars/\d+/\w+|embed/avatars/\d)\.(?:png|webp|jpe?g|gif)(?:\?|$)")
 EMOJI = re.compile(r"<a?(:\w+:)\d+>")
-TURNS_TEXT = re.compile("[\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # these would reorder what stands beside it
 
 lock = threading.RLock()
 answers = Recent(60)  # (id, page, flags) -> (time, answer)
-blocked = set()
 sections = profile_lines.Sections("reviews")
 
 
@@ -138,7 +137,7 @@ def written(answer):
 def plain(text, limit):
     """What a stranger wrote, as one line that stays in its place."""
     out, marks = [], 0
-    for c in TURNS_TEXT.sub("", EMOJI.sub(r"\1", str(text or ""))):
+    for c in unmarked(EMOJI.sub(r"\1", str(text or ""))):
         marks = marks + 1 if unicodedata.category(c) in ("Mn", "Me") else 0
         if marks < 3:  # no towers of accents over the other lines
             out.append(c)
@@ -163,7 +162,7 @@ def row(review, command):
     sender = review.get("sender") if isinstance(review.get("sender"), dict) else {}
     face, uid = str(sender.get("profilePhoto") or ""), str(sender.get("discordID") or "")
     if not FACE.match(face):  # nothing is loaded from anywhere but Discord
-        face = default_avatar(uid if uid.isdigit() else "0")
+        face = default_avatar(uid if uid.isascii() and uid.isdigit() else "0")
     about = []
     if review.get("type") == SYSTEM:
         about.append("System")
@@ -200,7 +199,7 @@ def show(about, kind, page=0, whole=()):
     if answer.get("hasOptedOut"):
         return f"{name} opted out of ReviewDB."
     count, real = total(answer), written(answer)
-    hidden = [r for r in real if SETTINGS.store.hideBlockedUsers and author(r) in blocked]
+    hidden = [r for r in real if SETTINGS.store.hideBlockedUsers and author(r) in blocked_people.blocked()]
     rows = []
     if count:
         for r in answer.get("reviews") or []:
@@ -243,26 +242,6 @@ def on_command(args):
         said = show(rest[0], "server" if rest[1] == "server" else "user", int(rest[2]) if rest[2:] else 0, rest[3:])
         if said:
             notify(said)
-
-
-EVENTS = ("READY", "RELATIONSHIP_ADD", "RELATIONSHIP_UPDATE", "RELATIONSHIP_REMOVE")
-
-
-def on_dispatch(event, data):
-    if event == "READY" and isinstance(data, dict):
-        blocked.clear()
-        for r in data.get("relationships") or []:
-            relation(r)
-    elif event in ("RELATIONSHIP_ADD", "RELATIONSHIP_UPDATE"):
-        relation(data)
-    elif event == "RELATIONSHIP_REMOVE" and isinstance(data, dict):
-        blocked.discard(str(data.get("id")))
-    return False
-
-
-def relation(r):
-    if isinstance(r, dict) and r.get("id") and "type" in r:
-        (blocked.add if r["type"] == BLOCKED else blocked.discard)(str(r["id"]))
 
 
 def on_response(req, data):

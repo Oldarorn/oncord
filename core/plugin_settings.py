@@ -12,7 +12,7 @@ is written; those have "get" and "set" instead of a place in the config.
 import math
 import re
 
-from host import config, save_config
+from host import config, save_keys
 
 TYPES = ("bool", "select", "string", "number", "color", "button", "info", "add")
 
@@ -113,9 +113,7 @@ class PluginSettings:
         if d["type"] == "button" or "set" in d:
             d["on_click" if d["type"] == "button" else "set"](value)
             return value
-        cfg = config(self.name)
-        cfg[key] = value
-        save_config(self.name, cfg)
+        save_keys(self.name, {key: value})
         change = d.get("on_change")
         if change:
             change(value)

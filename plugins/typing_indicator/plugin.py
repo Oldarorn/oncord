@@ -9,6 +9,7 @@ native-typing-indicator.txt has "channel id<TAB>how many and their pictures"."""
 import threading
 import time
 
+import blocked_people
 import chat_rows
 from oncord_api import OpenedChannel, avatar_url, define_settings, known_user, my_id
 
@@ -70,7 +71,6 @@ FACES = 3  # pictures per channel
 MAX_ENTRIES = 2000
 pictures = {}  # user id -> address, of the people in typing
 typing = {}  # (channel id, user id) -> (until, guild id)
-blocked, ignored = set(), set()
 muted_channels, muted_guilds = set(), set()
 opened = OpenedChannel(typing=True)
 
@@ -138,16 +138,6 @@ def on_request(req):
     return None
 
 
-def note_relationship(r):
-    uid = str(r.get("id") or (r.get("user") or {}).get("id"))
-    blocked.discard(uid)
-    ignored.discard(uid)
-    if r.get("type") == 2:
-        blocked.add(uid)
-    if r.get("user_ignored"):
-        ignored.add(uid)
-
-
 def note_guild_settings(s):
     gid = s.get("guild_id")
     if gid:
@@ -161,9 +151,6 @@ EVENTS = (
     "TYPING_START",
     "MESSAGE_CREATE",
     "READY",
-    "RELATIONSHIP_ADD",
-    "RELATIONSHIP_UPDATE",
-    "RELATIONSHIP_REMOVE",
     "USER_GUILD_SETTINGS_UPDATE",
 )
 
@@ -186,18 +173,10 @@ def on_dispatch(event, data):
         if typing.pop((str(data.get("channel_id")), str((data.get("author") or {}).get("id"))), None):
             write_rows()
     elif event == "READY":
-        for r in data.get("relationships") or []:
-            if isinstance(r, dict):
-                note_relationship(r)
         ugs = data.get("user_guild_settings")
         for s in (ugs.get("entries") if isinstance(ugs, dict) else ugs) or []:
             if isinstance(s, dict):
                 note_guild_settings(s)
-    elif event in ("RELATIONSHIP_ADD", "RELATIONSHIP_UPDATE"):
-        note_relationship(data)
-    elif event == "RELATIONSHIP_REMOVE":
-        blocked.discard(str(data.get("id")))
-        ignored.discard(str(data.get("id")))
     elif event == "USER_GUILD_SETTINGS_UPDATE":
         note_guild_settings(data)
     return False
@@ -209,8 +188,8 @@ def shown(cid, uid, gid):
         return False
     if not s.includeMutedChannels and (cid in muted_channels or (gid and str(gid) in muted_guilds)):
         return False
-    if uid in blocked and not s.includeBlockedUsers:
+    if not s.includeBlockedUsers and uid in blocked_people.blocked():
         return False
-    if uid in ignored and not s.includeIgnoredUsers:
+    if not s.includeIgnoredUsers and uid in blocked_people.ignored():
         return False
     return True

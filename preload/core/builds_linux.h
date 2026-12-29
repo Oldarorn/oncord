@@ -82,6 +82,7 @@ static const struct build BUILDS[] = {
         [PAGE_SCROLL]    = {0xafd921e, 0x40, 0x4b644382b836aa61},   // the code with "us-panel-room" and "us-panel-bottom" whose caller has "us-page"
         [PAINT_QUAD]     = {0x166cc950, 0x40, 0xa8c6184e7b576e90},
         [REGION_RENDER]  = {0x11e7f6c3, 0x3e0d, 0xb199d30735d53f6a},   // whole, for the offset in it
+        [NODE_STYLE]     = {0xb1079c2, 0x7a, 0x0cbba21df3cd5971},   // whole, as chat_rows.h's
     }, 0x1ab2c0e8, 0x1b567a68, 0x3e8, 0x38 - 0xcc0, 0x1aea0e38, 0x18 - 0xcc0, 0x1af01cb0,
        0x1adfcdc0, 752, 0x3c910ae453de414f,   // QuickCSS: the colour tokens' names (the same 752 as Windows)
        0x1b92d750},   // and the built-in themes: what the only `n * 0xc28` lookups index
@@ -164,6 +165,8 @@ static const struct build BUILDS[] = {
         [PAGE_SCROLL]    = {0xafd955e, 0x40, 0x52d68341579e6ba7},   // the code with "us-panel-room" and "us-panel-bottom" whose caller has "us-page"
         [PAINT_QUAD]     = {0x166ccc90, 0x40, 0xa8c6184e7b576e90},
         [REGION_RENDER]  = {0x11e7fa03, 0x3e0d, 0x5f384e7427aa4818},   // whole, for the offset in it
+        [NODE_STYLE]     = {0xb107d02, 0x7a, 0xfbdeebf5bc4e650e},   // whole, as chat_rows.h's
+        [PAINT_IMAGE]    = {0x166d31b0, 0x30, 0x6a556d4c53240c8d},
     }, 0x1ab2c5e8, 0x1b567f68, 0x3e8, 0x38 - 0xcc0, 0x1aea1338, 0x18 - 0xcc0, 0x1af021b0,
        0x1adfd2c0, 752, 0x3c910ae453de414f,   // QuickCSS: the colour tokens' names (the same 752 as Windows)
        0x1b92dc50},
@@ -246,6 +249,8 @@ static const struct build BUILDS[] = {
         [PAGE_SCROLL]    = {0xafdb51e, 0x40, 0x98df936e71518c1a},   // the code with "us-panel-room" and "us-panel-bottom" whose caller has "us-page"
         [PAINT_QUAD]     = {0x166d62d0, 0x40, 0xa8c6184e7b576e90},
         [REGION_RENDER]  = {0x11e85d43, 0x3e0d, 0xbbe5869a58775c87},   // whole, for the offset in it
+        [NODE_STYLE]     = {0xb109cc2, 0x7a, 0x57b2ca4ab89491df},   // whole, as chat_rows.h's
+        [PAINT_IMAGE]    = {0x166dc7f0, 0x40, 0x69a9c872a7c6a780},
     }, 0x1ab35128, 0x1b570db8, 0x3e8, 0x38 - 0xcc0, 0x1aeaa178, 0x18 - 0xcc0, 0x1af0aff0,
        0x1ae05e00, 752, 0x3c910ae453de414f,   // QuickCSS: the colour tokens' names (the same 752 as Windows)
        0x1b936c50},
@@ -266,6 +271,11 @@ static const uint8_t PAGE_SCROLL_START[14] = {  // push rbp, r15, r14, r13, r12,
 #define WINDOW_SIZE 0x3c40
 static const uint8_t PAINT_QUAD_START[17] = {  // push rbp, r15, r14, r13, r12, rbx; sub rsp, 0x2d8
     0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xd8, 0x02, 0x00, 0x00,
+};
+// PAINT_IMAGE's first bytes (native/paint_image.h)
+#define HAVE_PAINT_IMAGE_START
+static const uint8_t PAINT_IMAGE_START[17] = {  // push rbp, r15, r14, r13, r12, rbx; sub rsp, 0x368
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x68, 0x03, 0x00, 0x00,
 };
 // REGION_RENDER's first bytes (native/regions.h)
 #define HAVE_REGION_RENDER_START

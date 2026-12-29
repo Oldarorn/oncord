@@ -71,6 +71,11 @@ def on_dispatch(event, data):
         return walk(data, reveal_theirs)
 
 
+def on_resend(event, data):
+    """MessageLogger and others keep a message as Discord sent it."""
+    return walk(data, reveal_theirs)
+
+
 def on_response(req, data):
     if "/messages" in req.oncord_path:
         return walk(data, reveal_theirs)

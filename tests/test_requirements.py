@@ -10,7 +10,8 @@ import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = {"PIL": "pillow"}  # imported by another name than it is installed by
+# imported by another name than it is installed by. The last three come with mitmproxy, which chooses their versions
+PACKAGE = {"PIL": "pillow", "OpenSSL": "mitmproxy", "cryptography": "mitmproxy", "hpack": "mitmproxy"}
 FOLDERS = {
     "core": ["requirements.txt"],
     "plugins": ["requirements.txt"],

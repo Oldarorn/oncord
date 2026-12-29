@@ -69,6 +69,8 @@ def test_names():
     assert safe("../../x.sh") == "_.._x.sh" and safe("a\\b:c.txt") == "a_b_c.txt" and safe("...") == "file"
     assert safe("CON.txt") == "_CON.txt" and safe("photo\u202egnp.exe") == "photo_gnp.exe"
     assert len(safe("a" * 400 + ".zip")) == 150 and safe("a" * 400 + ".zip").endswith(".zip")
+    long = safe("\U0001f600" * 140 + ".zip")
+    assert len(long.encode()) <= 255 and long.endswith("\U0001f600.zip"), "systems count bytes"
 
 
 def test_save():

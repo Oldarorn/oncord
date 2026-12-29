@@ -9,6 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import web
 from logs import log
 
 
@@ -52,32 +53,46 @@ class Budget:
             return True
 
 
-def download(url, timeout=10, agent="oncord", limit=None):
-    """At most `limit` bytes. OSError if it fails. Not for Discord's API, use api() for that."""
+MOST_BYTES = 100 * 1024 * 1024
+
+
+def download(url, timeout=10, agent="oncord", limit=None, anywhere=False):
+    """At most `limit` bytes; without one, more than MOST_BYTES is an error. OSError if it fails. Not for
+    Discord's API, use api() for that.
+    anywhere: for an address the user typed, which may lead to another host."""
     req = urllib.request.Request(url, headers={"user-agent": agent})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.read() if limit is None else r.read(limit)
+        with web.open_url(req, timeout, anywhere=anywhere) as r:
+            data = r.read(limit or MOST_BYTES + 1)
     except http.client.HTTPException as error:  # broken off halfway, for example
         raise OSError(str(error)) from error
+    if limit is None and len(data) > MOST_BYTES:
+        raise OSError("too big")
+    return data
 
 
-def upload(url, path, size):
+def put(url, data, headers):
     """To the address Discord gave for it, which is a storage server's: it gets no login. OSError if it fails."""
     where = urllib.parse.urlsplit(str(url))
     host = where.hostname or ""
     if where.scheme != "https" or f".{host}".endswith(".discord.com"):
         raise OSError("not an upload address")
+    req = urllib.request.Request(url, data=data, method="PUT", headers=headers)
+    try:
+        with web.open_url(req, 60, follow=False) as r:
+            r.read(1024)
+    except (http.client.HTTPException, ValueError) as error:
+        raise OSError(type(error).__name__) from error
+
+
+def upload(url, path, size, through=None):
+    """As put(). through(file): what is sent instead of the open file, something with a read(n) that gives `size`
+    bytes in all."""
     with open(path, "rb") as f:
-        if os.fstat(f.fileno()).st_size != size:
+        if through is None and os.fstat(f.fileno()).st_size != size:
             raise OSError("the file changed")
         headers = {"content-type": "application/octet-stream", "content-length": str(size)}
-        req = urllib.request.Request(url, data=f, method="PUT", headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                r.read()
-        except (http.client.HTTPException, ValueError) as error:
-            raise OSError(type(error).__name__) from error
+        put(url, through(f) if through else f, headers)
 
 
 class Lookups:

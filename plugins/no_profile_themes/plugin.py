@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NoProfileThemes, GPL-3.0-or-later.
 """Removes Nitro profile themes and effects from everyone's profile but yours. Without theme colours Phoenix takes the
 banner's, so those profiles get a grey theme instead."""
 

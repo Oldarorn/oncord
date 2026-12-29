@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's PreviewMessage, GPL-3.0-or-later.
 """Shows what's typed in the chat bar as a message that only you see, with a setting also the files waiting there.
 Nothing is uploaded for it: Phoenix loads the pictures from oncord, and other files are only named."""
 

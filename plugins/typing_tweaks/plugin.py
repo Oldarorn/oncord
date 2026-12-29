@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's TypingTweaks, GPL-3.0-or-later.
 """Names people in the typing line when four or more are typing."""
 
 NAME = "TypingTweaks"

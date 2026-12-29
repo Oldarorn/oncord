@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's BetterUploadButton, GPL-3.0-or-later.
 """Opens the file picker when you click the chat bar's "+", and its menu with Shift."""
 
 NAME = "BetterUploadButton"

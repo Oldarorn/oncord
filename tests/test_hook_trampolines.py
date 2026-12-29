@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from native_c import ROOT, run
 
 if platform.machine() not in ("x86_64", "AMD64") or sys.platform != "linux":
-    print("hook trampolines: x86-64 Linux only, skipped")
+    print("SKIPPED: x86-64 Linux only")
     sys.exit(0)
 src = (ROOT / "preload" / "core" / "hook_x86.c").read_text(encoding="utf-8")
 src = re.sub(r"#ifdef HAVE_THEME_START.*", "", src, flags=re.S)
@@ -48,7 +48,7 @@ int main(void) {
 """
 out = run(HARNESS % {"hook": src})
 if out is None:
-    print("hook trampolines: no C compiler, skipped")
+    print("SKIPPED: no C compiler")
     sys.exit(0)
 assert out.strip() == "bad 0", out
 print("hook trampolines ok")

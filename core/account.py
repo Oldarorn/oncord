@@ -9,8 +9,17 @@ profiles = {}  # id of one of them -> the same as in `me`
 def on_ready(d):
     if isinstance(d, dict) and isinstance(d.get("user"), dict):
         yours.add(str(d["user"].get("id")))
-        me.update({k: d["user"].get(k) for k in ("id", "username", "global_name", "discriminator", "avatar")})
+        keys = ("id", "username", "global_name", "discriminator", "avatar", "premium_type")
+        me.update({k: d["user"].get(k) for k in keys})
         profiles[str(me["id"])] = dict(me)
+
+
+def on_user_update(d):
+    """Nitro that starts or ends."""
+    if isinstance(d, dict) and "premium_type" in d:
+        for mine in (me, profiles.get(str(d.get("id")))):
+            if mine and str(mine["id"]) == str(d.get("id")):
+                mine["premium_type"] = d["premium_type"]
 
 
 def my_id():

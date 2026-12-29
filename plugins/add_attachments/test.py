@@ -165,15 +165,15 @@ def test_upload():
     asked = []
 
     class Answer:
-        read = lambda self: b""  # noqa: E731
+        read = lambda self, _most: b""  # noqa: E731
         __enter__ = lambda self: self  # noqa: E731
         __exit__ = lambda *_: None  # noqa: E731
 
-    def urlopen(req, timeout):
+    def open_url(req, timeout, follow):
         asked.append((req.get_method(), req.full_url, req.data.read(), {k.lower(): v for k, v in req.header_items()}))
         return Answer()
 
-    real, plugin_tools.urllib.request.urlopen = plugin_tools.urllib.request.urlopen, urlopen
+    real, plugin_tools.web.open_url = plugin_tools.web.open_url, open_url
     try:
         plugin_tools.upload("https://up/1", LIST, 5)
         for url, size in (("http://up/1", 5), (None, 5), ("https://up/1", 6), ("https://discord.com/api/v9/x", 5)):
@@ -183,7 +183,7 @@ def test_upload():
                 continue
             raise AssertionError((url, size))
     finally:
-        plugin_tools.urllib.request.urlopen = real
+        plugin_tools.web.open_url = real
     headers = {"content-type": "application/octet-stream", "content-length": "5"}
     assert asked == [("PUT", "https://up/1", b"lllll", headers)], "the bytes and no login"
     assert [aa.size_of(n) for n in (1, 999, 1500, 25_000, 3_000_000, 5e9)] == [

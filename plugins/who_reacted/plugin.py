@@ -23,6 +23,7 @@ import settings_store
 from files import until_written, write_atomic
 from logs import log
 from oncord_api import Budget, api, avatar_url, define_settings, hooks, introduce, is_mine, known_user
+from texts import one_line
 
 NAME = "WhoReacted"
 DESCRIPTION = "Shows the avatars of people who reacted, inside each reaction"
@@ -133,7 +134,7 @@ def allowed(k, most, crowd):
 
 
 def clean(text):
-    return re.sub(r"[\t\r\n]+", " ", text or "").strip() or "?"
+    return one_line(text or "").strip() or "?"
 
 
 def _cap(d):

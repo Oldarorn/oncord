@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's BetterRoleContext, GPL-3.0-or-later.
 """Adds a role's colour and icon to its right-click menu."""
 
 import role_info

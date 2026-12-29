@@ -90,6 +90,8 @@ enum {
     PAGE_SCROLL,     // (id, id_len, node, bool) -> node: the box a Settings page scrolls in (optional)
     PAINT_QUAD,      // (window, &PaintQuad): gpui Window::paint_quad, every box Phoenix paints (optional: gradients)
     REGION_RENDER,   // the render of one region of the window: native/regions.h (optional: colours for single parts)
+    NODE_STYLE,      // (&node) -> &mut its style: chat_rows.h names the fields (optional)
+    PAINT_IMAGE,     // gpui Window::paint_image: native/paint_image.h (optional: ImageZoom, your own pictures behind Discord)
     NALL
 };
 

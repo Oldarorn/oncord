@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's ForceOwnerCrown, GPL-3.0-or-later.
 """Shows the owner's crown also where roles would hide it. READY rarely names owners, so the open server is asked for
 once. Don't use on_send for that: toggling the plugin would then resend your presence."""
 

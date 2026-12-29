@@ -20,6 +20,7 @@ TEXT = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # Texts that aren't Discord's, or that it never translates
 KNOWN = {
     "us-logout": "a fixed id in Phoenix, not made from the label",
+    "us-": "how the fixed id of the box Settings scroll in starts (us-page)",
     r"\x09us-oncord": "made from the title we write ourselves (page_title.c)",
     r"\x06oncord": "the same title",
     "ChannelListVoiceChannelContextMenu": "a fixed name in Phoenix, for its statistics",

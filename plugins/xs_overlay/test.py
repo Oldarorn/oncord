@@ -246,6 +246,19 @@ def test_parity_xs_overlay():
     )
     before += 1
     dispatch("MESSAGE_CREATE", msg(10, "300", "<@&77>", guild_id="9", mention_roles=["77"]))
+    size, zero = "<size=900>", "<\u200bsize=900>"
+    c = {"guild_id": None, "type": 1}
+    said = xo.content_of(
+        msg(None, "1", content=f"{size} \\u003csize", attachments=[{"filename": size}], mentions=[]), c
+    )
+    assert said == f"{zero} \\\u200bu003csize [file {zero}]", said
+    who = {"id": "5", "username": size}
+    assert xo.content_of(msg(None, "1", content="<@5>", mentions=[who]), c) == f"<b><color=#7289da>@{zero}</color></b>"
+    assert xo.notification(size, "")["title"] == zero
+    long = xo.content_of(
+        msg(None, "1", content="a" * (xo.MOST_TEXT - 9) + "<@123456789012345>" * 100, mentions=[who]), c
+    )
+    assert long == "a" * (xo.MOST_TEXT - 9) + "\u2026", long
     assert ws_next(before + 2)["content"].startswith("<b><color=#ff0000>@mods")
     dispatch("MESSAGE_CREATE", msg(11, "301", "anything", guild_id="9"))
     assert ws_next(before + 3)["title"] == "bea in #memes (Basement)"

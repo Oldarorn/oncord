@@ -4,6 +4,7 @@
 import itertools
 import json
 import re
+import sys
 from datetime import UTC, datetime
 
 from mitmproxy import http
@@ -63,9 +64,11 @@ from logins import (  # noqa: F401
     this_account,
 )
 from menus import (  # noqa: F401
+    DM_LIST,
     Ask,
     ask_menu,
     channel_menu,
+    dm_list_menu,
     emoji_menu,
     group_menu,
     menu_click,
@@ -301,6 +304,16 @@ def theirs(message):
     """May a plugin change what this message holds? Not your own: see someone_else()."""
     author = message.get("author") if isinstance(message, dict) else None
     return isinstance(author, dict) and someone_else(author.get("id"))
+
+
+def names_to_send(names):
+    """For files a plugin uploads itself: AnonymiseFileNames' names while that is on."""
+    other = sys.modules.get("oncord_plugin_anonymise_file_names")
+    if other is None or not hooks["plugin_enabled"](other.NAME):
+        return names
+    items = [{"filename": n} for n in names]
+    other.rename(items, done=True)
+    return [i["filename"] for i in items]
 
 
 def drop_ours(req, ours):

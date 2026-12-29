@@ -4,6 +4,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tests"))
 import os
+import threading
 
 from parity_common import ME, P, answer, dispatch, send, set_setting, turn_on
 
@@ -102,6 +103,26 @@ def test_parity_no_reply_mention():
     assert listed() == {"1", "2", "5"}
     set_setting(NAME, "userList", "")
     assert listed() == set()
+
+    # the start, the settings page and Discord's events can all write the list at the same time
+    set_setting(NAME, "userList", "100, 200")
+    clear, changed = pl.FILE.clear, threading.Thread(target=set_setting, args=(NAME, "roleList", "r1, r2"))
+
+    def slow_clear():
+        if changed.ident is None:
+            changed.start()
+            changed.join(0.3)
+        clear()
+
+    pl.FILE.clear = slow_clear
+    try:
+        pl.write_listed()
+        changed.join(10)
+    finally:
+        del pl.FILE.clear
+    assert listed() == {"1", "2", "3", "4", "5"}, listed()
+    set_setting(NAME, "roleList", "")
+    set_setting(NAME, "userList", "")
 
     active = oncord_native.DIR / "native-no-reply-mention-active"
     active.write_text(f"{os.getpid()}\n", encoding="utf-8")

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's FullSearchContext, GPL-3.0-or-later.
 """Adds plugins' message menu entries to the menu of a search result. Phoenix's own reply, edit and the like need the
 channel's open chat, so they stay out."""
 

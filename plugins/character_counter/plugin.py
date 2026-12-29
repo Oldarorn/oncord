@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's CharacterCounter, GPL-3.0-or-later.
 """Counts your message's characters in the chat bar, "152/2000". native.c makes Phoenix's own counter, which normally
 shows only near the limit, always show."""
 

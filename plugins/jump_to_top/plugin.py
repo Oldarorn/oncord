@@ -6,7 +6,7 @@
 """A button that jumps to a channel's first message, and a menu entry that copies a link to it. If Discord won't say
 which one is first, the link has the channel's own id: nothing in it is older."""
 
-from oncord_api import api, copy_text, message_menu
+from oncord_api import Recent, api, copy_text, message_menu
 
 NAME = "JumpToTop"
 DESCRIPTION = "Adds a button at the top of a channel that jumps to its first message"
@@ -16,7 +16,7 @@ PARTLY_NATIVE = True
 RESTART_NEEDED = False
 HOW = None
 
-guild_of = {}  # channel id -> server id
+guild_of = Recent(100_000)  # channel id -> server id
 
 
 EVENTS = ("MESSAGE_CREATE", "CHANNEL_CREATE", "CHANNEL_UPDATE", "GUILD_CREATE")

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's RoleColorEverywhere, GPL-3.0-or-later.
 """Draws names in their role's colour in more places. The colours are in Phoenix; the files tell native.c the server
 of people in voice ("user id<TAB>server id") and of those typing ("name<TAB>server id user id", the name as its
 fnv1a)."""

@@ -3,9 +3,10 @@
 
 import pathlib
 import sys
+import time
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tests"))
-from parity_common import P, send, set_setting, turn_on
+from parity_common import P, notes, send, set_setting, turn_on
 
 import oncord_api
 
@@ -90,6 +91,34 @@ def test_parity_text_replace():
     assert send("POST", MSG, {"content": ""})[1]["content"] == ""
     rules(regex=[{"find": "/o/g", "replace": "0", "onlyIfIncludes": "leet"}])
     assert sent_text("leet foo") == "leet f00" and sent_text("foo") == "foo"
+
+    # rules that would try forever are left out, those that only look like it stay
+    for bad in (r"/(a+)+$/", r"/(\w+\s?)*!/g", r"/((a+)|b)+c/", "/(?:(?:a{1,9}))+b/", "/(a+){20,}/"):
+        rules(regex=[(bad, "x"), ("/z/", "y")])
+        notes.clear()
+        start = time.monotonic()
+        assert sent_text("a" * 40 + " z") == "a" * 40 + " y", bad
+        assert time.monotonic() - start < 1 and len(notes) == 1 and "rule 1" in notes[0], (bad, notes)
+        sent_text("a z")
+        assert len(notes) == 1, "said once"
+    for good, out in (
+        (r"/(\s*\w+\s*)+/g", "x"),
+        (r"/(a+b)+ z$/", "x"),
+        (r"/(ab?)+b z/", "x"),
+        (r"/(aab ?)+z/", "x"),
+        (r"/(\w+ )+z/", "x"),
+    ):
+        rules(regex=[(good, "x")])
+        assert sent_text("aab z") == out, good
+    assert len(notes) == 1
+    kept, tr.LONGEST = tr.LONGEST, -1.0
+    rules(regex=[("/slow/", "x")])
+    assert sent_text("slow") == "x" and sent_text("slow") == "slow", "too slow once, off after that"
+    tr.LONGEST = kept
+    rules(regex=[("/a/", "$\u00b2 $1\u00b2")])
+    assert sent_text("a") == "$\u00b2 $1\u00b2"
+    rules(regex=[("(" * 3000 + ")" * 3000, "x"), ("/a/", "b")])
+    assert sent_text("a") == "b", "one that is too deep"
 
     rules([("brb", "be right back")])
     assert sent_text("brb", MSG + "/77", "PATCH") == "brb"

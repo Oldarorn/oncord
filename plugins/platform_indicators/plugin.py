@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's PlatformIndicators, GPL-3.0-or-later.
 """Shows which devices people are online on.
 
     native-platforms.txt          "id<TAB>desktop:online mobile:idle", a person's id or a DM channel's
@@ -20,6 +21,7 @@ import paths
 from files import LineFile
 from oncord_api import (
     MESSAGE_LISTS,
+    Recent,
     define_settings,
     introduce,
     known_user,
@@ -68,10 +70,11 @@ SETTINGS = define_settings(
 
 DEVICES = ("desktop", "mobile", "web", "embedded")
 FILE = paths.config_dir() / "native-platforms.txt"
+KNOWN = 100_000  # people
 
-devices = {}  # user id -> {"desktop": "online", ...}, only the devices they're on
-dm_users = {}  # DM channel id -> the other person's user id
-bots = set()  # user ids of bots: no icons
+devices = Recent(KNOWN)  # user id -> {"desktop": "online", ...}, only the devices they're on
+dm_users = Recent(KNOWN)  # DM channel id -> the other person's user id
+bots = Recent(KNOWN)  # user ids of bots: no icons
 _new = set()  # user ids whose devices changed since the last write
 _all = [False]  # True: the next write is the whole file
 _file = LineFile()
@@ -106,14 +109,19 @@ def is_you(user):
     return str(user.get("id")) in account.yours | mine | {my_id()}
 
 
-def walk(node, uid=None):
-    """Read presences and give plain users PLAIN_STYLE; True if that changed anything. uid: whose presence
-    it is when it doesn't say, as in {"member": {"user": ..., "presence": {...}}}."""
+def walk(node):
+    """Read presences and give plain users PLAIN_STYLE; True if that changed anything."""
     changed = False
-    if isinstance(node, dict):
+    todo = [(node, None)]
+    while todo:
+        node, uid = todo.pop()  # uid: whose presence it is, as in {"member": {"user": ..., "presence": {...}}}
+        if isinstance(node, list):
+            todo += [(v, None) for v in reversed(node) if isinstance(v, (dict, list))]
+        if not isinstance(node, dict):
+            continue
         uid = _id_of(node) or uid
         if node.get("bot") and node.get("id") and "username" in node and str(node["id"]) not in bots:
-            bots.add(str(node["id"]))
+            bots[str(node["id"])] = True
             _all[0] = True
         if "client_status" in node:
             remember(node, uid)
@@ -121,13 +129,7 @@ def walk(node, uid=None):
         if plain and not is_you(node):
             node["display_name_styles"] = dict(PLAIN_STYLE, colors=[])
             changed = True
-        for v in node.values():
-            if isinstance(v, (dict, list)):
-                changed |= walk(v, uid)
-    elif isinstance(node, list):
-        for v in node:
-            if isinstance(v, (dict, list)):
-                changed |= walk(v)
+        todo += [(v, uid) for v in reversed(node.values()) if isinstance(v, (dict, list))]
     return changed
 
 
@@ -250,11 +252,11 @@ def on_switch(on):
     remember_sessions(list(seen.sessions))
     remember_dms(oncord_guilds.private_channels())
     people = {*online, *list(seen.friends), *list(dm_users.values())} - account.yours - {my_id()}
-    bots.update(uid for uid in people if (known_user(uid) or {}).get("bot"))
+    bots.update((uid, True) for uid in people if (known_user(uid) or {}).get("bot"))
     _hold_until[0] = 0.0
     _all[0] = True
     _flush()
-    plain = without_style(people - bots)
+    plain = without_style(people - bots.keys())
     for i in range(0, len(plain), INTRODUCE):
         introduce(plain[i : i + INTRODUCE])
 

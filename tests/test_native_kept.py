@@ -11,7 +11,7 @@ from pathlib import Path
 from native_c import CC, CORE
 
 if not CC or sys.platform != "linux":
-    print("skipped: needs a C compiler on Linux")
+    print("SKIPPED: needs a C compiler on Linux")
     sys.exit(0)
 
 find = (CORE / "find.c").read_text(encoding="utf-8")

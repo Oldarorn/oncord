@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's CallTimer, GPL-3.0-or-later.
 """Shows how long you've been in a call. Only the voice state of this Phoenix's own session counts, not of your other
 devices."""
 

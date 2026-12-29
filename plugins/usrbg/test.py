@@ -19,14 +19,14 @@ def test_parity_usrbg():
     u = P[N]
     u.CACHE = pathlib.Path(tempfile.mkdtemp()) / "usrbg.json"
     u._run = lambda fn: fn()
-    LIST = {"endpoint": "https://usrbg-cdn.example", "bucket": "usrbg", "prefix": "v2/", "users": {"77": "etag1"}}
+    LIST = {"endpoint": "https://usrbg.is-hardly.online", "bucket": "usrbg", "prefix": "v2/", "users": {"77": "etag1"}}
     fetched = []
 
     def fake_fetch(url, limit=0):
         fetched.append(url)
         if url == u.API_URL:
             return json.dumps(LIST).encode()
-        if url == "https://usrbg-cdn.example/usrbg/v2/77?etag1":
+        if url == "https://usrbg.is-hardly.online/usrbg/v2/77?etag1":
             return b"GIF89a..."
         raise OSError("unexpected " + url)
 
@@ -78,7 +78,11 @@ def test_parity_usrbg():
 
     u.data.update(list=None, at=0.0)
     u.load_cache()
-    assert u.image_url("77") == "https://usrbg-cdn.example/usrbg/v2/77?etag1"
+    assert u.image_url("77") == "https://usrbg.is-hardly.online/usrbg/v2/77?etag1"
+
+    u.data["list"] = {**LIST, "endpoint": "https://pictures.example"}
+    assert u.image_url("77") is None, "only their own site"
+    u.data["list"] = LIST
 
     def saves(path, body):
         return send("PATCH", "/api/v9" + path, body)[1]

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's FriendInvites, GPL-3.0-or-later.
 """Makes, lists and cancels friend invite links, with / commands or from your own right-click menu."""
 
 from datetime import datetime

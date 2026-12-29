@@ -19,6 +19,7 @@ import menus
 import message_notes
 import notices
 import oncord_api
+import oncord_native
 import own_guard
 import paths
 import plugin_info
@@ -536,12 +537,12 @@ def check(changed):
 
 
 def _tell(mine):
-    """Only inside Discord: the user is trying something out."""
+    """Only while Discord is open: the user is trying something out."""
     wrong = mine.problem or (_failed.get(mine.folder) or ("", ""))[1]
     text = wrong or "Loaded again"
     if not wrong and mine.restart:
         text += ". Messages and lists that are already open stay as they are until you restart Discord"
-    notices.show_notice(mine.label, text, in_app_only=True)
+    notices.show_notice(mine.label, text, in_app_only=not oncord_native.notices_covered())
 
 
 def _watch(changed, interval):

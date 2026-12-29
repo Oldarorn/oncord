@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's QuickMention, GPL-3.0-or-later.
 """A button on messages that starts a mention of the author. native.c types the text on Phoenix's next mouse or key
 event; nothing is sent."""
 

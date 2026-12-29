@@ -52,6 +52,7 @@ enum {
 #define CP_KEY_PLATFORM 0x3b
 #define CP_KEY_HELD 0x40
 #define CP_MOUSE_AT 0x8          // MouseDown, MouseUp: position (two f32), click_count, button, modifiers
+#define CP_MOVE_AT 0x4           // MouseMove: the position is here
 #define CP_MOUSE_CLICKS 0x10
 #define CP_MOUSE_END 0x20
 #define CP_MOUSE_BUTTON 0x18
@@ -117,6 +118,7 @@ typedef int (*cp_event_cb)(void *window, uint8_t *event, void *app);
 #define CP_MAX_CBS 24
 static cp_event_cb cp_cbs[CP_MAX_CBS];
 static size_t cp_ncbs;
+static cp_event_cb cp_last;   // after those, for an event none of them took
 
 static const struct native_build *cp_b;
 static const struct native_build *cp_events_b;   // the one CP_DISPATCH and CP_DROP came from
@@ -237,8 +239,22 @@ static void *cp_covered;
 static int cp_only_next;   // not after a key or another click: what's there may be closed by then
 static void cp_close_popovers(void *window) { cp_covered = window, cp_only_next = 0; }
 
-static void cp_popovers(void *window, const uint8_t *event, void *app) {
+// A click of ours, with nothing of a real one but its kind
+static void cp_click(void *window, void *app, const float at_[2]) {
     static uint8_t click[0x100] __attribute__((aligned(16)));
+    if (!*(uint32_t *)(void *)cp_last_click) return;
+    cp_not_real = 1;   // until the next event: what a click starts may run after this one
+    for (uint32_t tag = CP_TAG_MOUSE_DOWN; tag <= CP_TAG_MOUSE_UP; tag++) {
+        memset(click, 0, sizeof click);
+        memcpy(click, cp_last_click, sizeof cp_last_click);
+        memcpy(click, &tag, sizeof tag);
+        memcpy(click + CP_MOUSE_AT, at_, 2 * sizeof *at_);
+        click[CP_MOUSE_BUTTON] = CP_LEFT;
+        ((void (*)(void *, void *, void *))oncord_cp_orig_dispatch)(window, click, app);
+    }
+}
+
+static void cp_popovers(void *window, const uint8_t *event, void *app) {
     uint32_t tag;
     memcpy(&tag, event, sizeof tag);
     if (tag == CP_TAG_MOUSE_DOWN) memcpy(cp_last_click, event, sizeof cp_last_click);
@@ -247,15 +263,7 @@ static void cp_popovers(void *window, const uint8_t *event, void *app) {
     if (!cp_covered || cp_covered != window || tag != CP_TAG_MOUSE_MOVE || !*(uint32_t *)(void *)cp_last_click) return;
     cp_covered = NULL;
     static const float corner[2] = {30, 60};
-    cp_not_real = 1;   // until the next event: what a click starts may run after this one
-    for (tag = CP_TAG_MOUSE_DOWN; tag <= CP_TAG_MOUSE_UP; tag++) {
-        memset(click, 0, sizeof click);
-        memcpy(click, cp_last_click, sizeof cp_last_click);
-        memcpy(click, &tag, sizeof tag);
-        memcpy(click + CP_MOUSE_AT, corner, sizeof corner);
-        click[CP_MOUSE_BUTTON] = CP_LEFT;
-        ((void (*)(void *, void *, void *))oncord_cp_orig_dispatch)(window, click, app);
-    }
+    cp_click(window, app, corner);
 }
 
 // Messages can move after a click on our buttons (HideMedia), so the second half of a double click
@@ -286,8 +294,8 @@ CP_HIDDEN __attribute__((used, noinline)) int oncord_cp_event(void *window, uint
         return CP_TAKE;
     }
     cp_popovers(window, event, app);
-    for (size_t i = 0; i < cp_ncbs; i++) {
-        int took = cp_cbs[i](window, event, app);
+    for (size_t i = 0; i < cp_ncbs + !!cp_last; i++) {
+        int took = (i < cp_ncbs ? cp_cbs[i] : cp_last)(window, event, app);
         if (!took) continue;
         // Phoenix drops an event when it's done, so one we take has to be dropped here
         ((cp_drop_fn)NATIVE_AT(cp_events_b, CP_DROP))(event);

@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 import chat_rows
+import web
 from desktop import copy_text, open_path
 from logs import log, what
 from oncord_api import api, define_settings, my_id, notify, presence_of, spotify_in, user_action
@@ -77,7 +78,7 @@ def spotify(method, url, bearer):
         headers={"authorization": "Bearer " + bearer, "content-length": "0"},
     )
     try:
-        with urllib.request.urlopen(r, timeout=TIMEOUT) as res:
+        with web.open_url(r, TIMEOUT, follow=False) as res:
             raw = res.read()
             if method != "GET":  # those answer with text that isn't JSON, if anything
                 return res.status, None

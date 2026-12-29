@@ -9,7 +9,6 @@ import html
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -19,7 +18,9 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import install_folder
 import paths
+import web
 
 REPO = "orqz/oncord"
 API = f"https://api.github.com/repos/{REPO}/releases/latest"  # never a pre-release
@@ -80,6 +81,8 @@ def parse(v):
     except ValueError:
         return (0,)
 
+
+FIRST_IN_FOLDER = "0.2.9-beta.1"  # older ones only work in the default folder
 
 BETA = re.compile(r"[vV]?(\d+(?:\.\d+)*)-beta\.(\d+)")
 
@@ -177,7 +180,7 @@ def _log(msg, *args):
 
 def _get(url, timeout=15):
     req = urllib.request.Request(url, headers={"User-Agent": "oncord-updater", "Accept": "application/vnd.github+json"})
-    return urllib.request.urlopen(req, timeout=timeout)
+    return web.open_url(req, timeout)
 
 
 def newest(releases):
@@ -360,10 +363,15 @@ def _work_folder():
 
 def clear_interrupted():
     """What an update that was cut short left behind."""
-    if os.name != "nt" and _work_folder().exists():
-        with _update_lock():
-            if not (_work_folder() / "git-update.json").exists():  # the launcher undoes that one
-                shutil.rmtree(_work_folder(), ignore_errors=True)
+    if os.name == "nt":
+        return
+    try:
+        if _work_folder().exists():
+            with _update_lock():
+                if not (_work_folder() / "git-update.json").exists():  # the launcher undoes that one
+                    install_folder.clear(ROOT)
+    except (install_folder.Refused, OSError) as e:
+        _log("couldn't clear what an update left behind: %s", e)
 
 
 def apply_linux(url, version, sha256=None):
@@ -382,7 +390,8 @@ def apply_linux(url, version, sha256=None):
                 pass_fds=[lock.fileno()],
             )
 
-        shutil.rmtree(work, ignore_errors=True)
+        install_folder.ready(ROOT)
+        install_folder.clear(ROOT)
         work.mkdir()
         try:
             archive = work / ("oncord.zip" if url.endswith(".zip") else "oncord.tar.gz")
@@ -390,6 +399,9 @@ def apply_linux(url, version, sha256=None):
             _unpack(archive, work)
             if not (new / "VERSION").exists() or not (new / "oncord").exists():
                 raise RuntimeError("the download doesn't look like an oncord release")
+            if install_folder.chosen(ROOT) and not (new / "core/install_folder.py").exists():
+                raise install_folder.Refused(install_folder.NOT_YET)
+            install_folder.relist(ROOT)
             install_sh(new, "--prepare", str(ROOT))
             # whatever else is in the folder isn't ours to delete
             ours = (".venv", "python")
@@ -404,7 +416,7 @@ def apply_linux(url, version, sha256=None):
                 swap(ROOT, new, work / "old")
                 raise
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            install_folder.clear(ROOT)
 
 
 def apply_windows(url, version, sha256=None):
@@ -455,7 +467,8 @@ def start_pending(options):
     try:
         subprocess.Popen([str(exe), *options], creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
     except OSError as e:
-        if getattr(e, "winerror", None) in (4551, 1260):  # Smart App Control, a group policy
+        if getattr(e, "winerror", None) in (1260, 4551, *range(4556, 4560), *range(4580, 4583)):
+            # a group policy, Smart App Control
             BLOCKED.write_text(version, encoding="utf-8")
         return False
     return True
@@ -542,6 +555,8 @@ def _check(force, again=False):
             _set(state="available", latest=latest)
             _offer(latest)
         return
+    if kind == "linux" and back and newer(FIRST_IN_FOLDER, latest) and install_folder.chosen(ROOT):
+        return _stay_on_beta(latest)
     if not hooks["enabled"]() and not force and not back:  # back: switching betas off asked for it
         _set(state="available", latest=latest)
         return
@@ -563,6 +578,14 @@ def _check(force, again=False):
         if not sha256:
             _log("v%s has no %s, so the download can't be checked", latest, SUMS)
         (apply_windows if kind == "windows" else apply_linux)(assets[asset], latest, sha256)
+    except install_folder.Refused as e:
+        _log("v%s not installed: %s", latest, e)
+        _fail(
+            f"v{latest} wasn't installed",
+            str(e).rstrip("."),
+            f"oncord v{latest} wasn't installed. {str(e).rstrip('.')}",
+        )
+        return
     except Exception as e:
         # a beta is deleted once the next one is out, maybe during the download
         gone = is_beta(latest) and getattr(e.__cause__ or e, "code", None) == 404
@@ -580,6 +603,13 @@ def _check(force, again=False):
     hooks["notify"](
         f"oncord v{latest} is installed. Restart Discord to use it.", ("Restart Discord", apply_from_notification)
     )
+
+
+def _stay_on_beta(latest):
+    hint = f"v{latest} can't be in a folder of your choice yet. The next normal version can"
+    error = f"You stay on v{shown_version()} for now, because {hint[0].lower()}{hint[1:]}"
+    _set(latest=latest)
+    _fail("You stay on the beta for now", hint, error)
 
 
 def _other_commit(latest, current):

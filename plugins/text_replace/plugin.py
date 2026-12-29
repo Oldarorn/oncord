@@ -6,15 +6,21 @@ pattern (flag g). Rules that older versions stored as stringRules, regexRules an
 setting."""
 
 import re
+import time
+from re import _constants as sre
+from re import _parser as sre_parser
 
-from oncord_api import SEND_MESSAGE, config, define_settings, json_body, log_line, set_json_body
+from oncord_api import SEND_MESSAGE, config, define_settings, json_body, log_line, notify, set_json_body
 
 NAME = "TextReplace"
 DESCRIPTION = "Replaces words in the messages you send by your own rules"
 SETUP = "write your rules in its settings"
 CATEGORY = "Chat"
 NEW_POST = re.compile(r"^/channels/(\d+)/threads$")  # in a forum
-BAD_REGEX = (re.error, ValueError, OverflowError)
+BAD_REGEX = (re.error, ValueError, OverflowError, RecursionError)
+LONGEST = 1.0  # seconds one regex rule may take: oncord does nothing else meanwhile
+
+left_out = set()  # regex rules that took too long, until oncord starts again
 
 
 SETTINGS = define_settings(
@@ -148,6 +154,47 @@ def string_to_regex(text):
     return re.compile(js_pattern(source, "m" in flags), py), "g" in flags, "y" in flags
 
 
+def _repeats(op):
+    return op in (sre.MAX_REPEAT, sre.MIN_REPEAT)
+
+
+def _splits(body):
+    """Can one piece of text be this in several ways when it's repeated? As a+ in (a+)+, not in (a+b)+."""
+    if len(body) == 1 and body[0][0] is sre.SUBPATTERN:
+        return _splits(body[0][1][-1])
+    if len(body) == 1 and body[0][0] is sre.BRANCH:
+        return any(map(_splits, body[0][1][1]))
+    for i, (op, what) in enumerate(body):
+        if any(body[k : k + 1].getwidth()[0] for k in range(len(body)) if k != i):
+            continue
+        if _repeats(op) and what[1] > max(1, what[0]):
+            return True
+        if op is sre.SUBPATTERN and _splits(what[-1]):
+            return True
+    return False
+
+
+def endless(body, more=False):
+    """Would it try every way to split a text that doesn't match, twice as many with each letter? more: something
+    after it can still fail, else the first way is taken."""
+    for i, (op, what) in enumerate(body):
+        fails = more or any(not (_repeats(o) and w[0] == 0) for o, w in body[i + 1 :])
+        if _repeats(op) and what[1] is sre.MAXREPEAT and (fails or what[0] > 1) and _splits(what[2]):
+            return True
+        inside = what[1] if op is sre.BRANCH else what if isinstance(what, tuple) else ()
+        if any(endless(part, fails) for part in inside if isinstance(part, sre_parser.SubPattern)):
+            return True
+    return False
+
+
+def leave_out(number, find):
+    """Says so once."""
+    if find not in left_out:
+        left_out.add(find)
+        log_line(f"TextReplace: regex rule {number} takes too long, so it's left out")
+        notify(f"TextReplace left out your old regex rule {number}: with some messages it would take forever.")
+
+
 def expand(repl, m):
     """$$ $& $` $' $1..$99 $<name>."""
     s, out, i, n, groups = m.string, [], 0, len(repl), m.re.groups
@@ -166,9 +213,9 @@ def expand(repl, m):
             out.append(s[: m.start()])
         elif e == "'":
             out.append(s[m.end() :])
-        elif e.isdigit():
+        elif "0" <= e <= "9":
             two = repl[i + 1 : i + 3]
-            if len(two) == 2 and two.isdigit() and 1 <= int(two) <= groups:
+            if len(two) == 2 and two.isascii() and two.isdecimal() and 1 <= int(two) <= groups:
                 out.append(m.group(int(two)) or "")
                 i += 3
                 continue
@@ -214,26 +261,33 @@ def literal_pattern(find):
 
 
 def usable_rules():
-    """(rule, js_replace's arguments after the text), in running order."""
+    """(rule, its number if it's a regex, js_replace's arguments after the text), in running order."""
     for rule in written_rules() + stored_rules("stringRules") + stored_pairs():
         if rule["find"]:
-            yield rule, (literal_pattern(rule["find"]), rule["replace"])
+            yield rule, 0, (literal_pattern(rule["find"]), rule["replace"])
     for number, rule in enumerate(stored_rules("regexRules"), 1):
-        if not rule["find"]:
+        if not rule["find"] or rule["find"] in left_out:
             continue
         try:
             pattern, *how = string_to_regex(rule["find"])
+            forever = endless(sre_parser.parse(pattern.pattern, pattern.flags))
         except BAD_REGEX:
             log_line(f"TextReplace: skipped regex rule {number}, it doesn't work")
         else:
-            yield rule, (pattern, rule["replace"], *how)
+            if forever:
+                leave_out(number, rule["find"])
+            else:
+                yield rule, number, (pattern, rule["replace"], *how)
 
 
 def apply_rules(content):
     if content:
-        for rule, change in usable_rules():
+        for rule, number, change in usable_rules():
             if rule["onlyIfIncludes"] in content:  # "" is in every text
+                start = time.thread_time()
                 content = js_replace(content, *change).strip(" ")
+                if number and time.thread_time() - start > LONGEST:
+                    leave_out(number, rule["find"])
     return content.strip()
 
 

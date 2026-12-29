@@ -54,6 +54,7 @@ def test_parity_image_filename():
     set_setting(N, "showFullUrl", True)
     out = menu("message", N, "names", "1", "2")
     assert out.split("\n")[0] == "https://cdn.discordapp.com/attachments/1/2/dog.jpg"
+    assert pl.split("https://x.com/a%0Ab.png") == ("x.com", "a b.png"), "it could make a line of its own"
     assert menu("message", N, "names", "1", "3") == "Couldn't read that message (404)."
     print("ImageFilename ok")
 

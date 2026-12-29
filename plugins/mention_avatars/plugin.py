@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's MentionAvatars, GPL-3.0-or-later.
 """Puts a small round avatar before each @mention, and the role's icon after a role's. Phoenix draws them as emojis,
 so they have to be round already: on_cdn answers an address of ours with the round picture. The drawn role icon's
 address ends in "/", and native.c adds the mention's colour."""

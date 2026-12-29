@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's AccountPanelServerProfile, GPL-3.0-or-later.
 """Opens your profile in the open server with a right click on your avatar or name at the bottom left. native.c does
 it with Phoenix's own profile window; this half only tells it who you are."""
 

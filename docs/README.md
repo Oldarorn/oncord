@@ -12,5 +12,6 @@ Working on it ([CONTRIBUTING.md](../CONTRIBUTING.md) has the setup, the tests an
 - [writing-plugins.md](writing-plugins.md): a plugin in Python
 - [native-plugins.md](native-plugins.md): a plugin in C, and moving to a new Phoenix build
 - [native-ipc.md](native-ipc.md): the files the proxy and the page inside Phoenix share
+- [theme-codes.md](theme-codes.md): writing a theme by hand
 - [originality.md](originality.md): how we look for copied text
 - [tools/](../tools/README.md): the scripts

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's MutualGroupDMs, GPL-3.0-or-later.
 """Shows the group DMs you share with someone. They come from READY and the channel events, so nothing is fetched."""
 
 import oncord_guilds

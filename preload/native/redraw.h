@@ -14,7 +14,9 @@
 #define RD_TICK_MS 500
 #define RD_MAX_TICKS 32
 #define RD_MAX_VIEWS 32
-#define RD_MAX_AFTER 8
+#define RD_MAX_AFTER 16
+#define PAGE_VIEW 4      // slots of oncord's own: its Settings page
+#define SIDEBAR_VIEW 5   // and Settings' sidebar
 
 typedef void (*rd_tick_fn)(void);
 typedef void (*rd_notify_fn)(void *app, uint32_t id_lo, uint32_t id_hi);
@@ -137,7 +139,9 @@ static void __attribute__((ms_abi)) rd_win_later(HWND_ h, uint32_t msg, uintptr_
     (void)msg;
     (void)ms;
     KillTimer(NULL, id);
-    rd_run_later(oncord_now_ms());
+    // GetTickCount64 goes in steps of up to 16 ms, so the timer can be early by that clock
+    long long next = rd_run_later(oncord_now_ms()), left = next - oncord_now_ms();
+    if (next) SetTimer(NULL, 0, left > 0 ? (uint32_t)left : 1, rd_win_later);
 }
 static __attribute__((unused)) int rd_after(int ms, rd_tick_fn fn) {
     if (rd_note_later(ms, fn)) return -1;
@@ -230,7 +234,8 @@ static int rd_begin(void) { return 0; }
 #if NATIVE_MAC
 static void rd_mac_later(void *unused) {
     (void)unused;
-    rd_run_later(oncord_now_ms());
+    long long next = rd_run_later(oncord_now_ms()), left = next - oncord_now_ms();
+    if (next) dispatch_after_f(dispatch_time(0, (left > 0 ? left : 1) * 1000000), &_dispatch_main_q, NULL, rd_mac_later);
 }
 static __attribute__((unused)) int rd_after(int ms, rd_tick_fn fn) {
     if (rd_note_later(ms, fn)) return -1;

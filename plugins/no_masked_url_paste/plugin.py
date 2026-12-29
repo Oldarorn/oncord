@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NoMaskedUrlPaste, GPL-3.0-or-later.
 """Pastes a link over selected text as the link itself, not as [text](link)."""
 
 NAME = "NoMaskedUrlPaste"

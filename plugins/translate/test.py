@@ -12,6 +12,7 @@ from helpers import METHOD_PATH, FakeApi
 from parity_common import P, dispatch, menu, send, set_setting, shows, turn_on
 
 import oncord_api
+import plugin_tools
 
 
 def test_parity_translate():
@@ -21,7 +22,7 @@ def test_parity_translate():
 
     seen = []
 
-    def fake_open(req, timeout=None):
+    def fake_open(req, timeout=None, **_):
         seen.append((req.full_url, timeout))
         return io.BytesIO(
             json.dumps(
@@ -29,12 +30,12 @@ def test_parity_translate():
             ).encode()
         )
 
-    real_open = tr.urllib.request.urlopen
-    tr.urllib.request.urlopen = fake_open
+    real_open = plugin_tools.web.open_url
+    plugin_tools.web.open_url = fake_open
     try:
         assert real_google("Hola amigo", "en") == ("Hello friend", "es")
     finally:
-        tr.urllib.request.urlopen = real_open
+        plugin_tools.web.open_url = real_open
     url, timeout = seen[0]
     assert (
         url.startswith("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=Hola+amigo")

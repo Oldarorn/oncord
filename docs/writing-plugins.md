@@ -61,7 +61,8 @@ It never downloads plugins either.
 - One file. Put data files beside it and find them with `Path(__file__).parent`.
 - `NAME` can have letters, digits, `-` and `_`. A name that one of oncord's plugins has is taken.
 - Its hooks change a copy of Discord's data, which counts only if you return `True`.
-- A backup has its settings, but not the plugin, nor whether it's on.
+- A backup has its settings, but not the plugin, nor whether it's on. If the plugin has settings on this PC already, a restore
+  leaves them alone.
 - If you take its folder away and put it back, it's off again.
 
 To work on oncord itself, or to share a plugin with everyone, use a git checkout ([CONTRIBUTING.md](../CONTRIBUTING.md)) and put the
@@ -192,19 +193,22 @@ All from `oncord_api`. Look here first:
 | `Recent(keep)`, `Lookups(lock)`, `OpenedChannel()` | a dict of the newest things, a queue of things to look up, the channel you're in |
 | `OpenLookups(NAME, lock)` | the same queue for things in messages, each looked up only while its channel is open. Use it for anything a message makes you ask for |
 | `MessageCopies(lock)` | messages to send to Phoenix again later, kept up to date |
+| `give_back.GiveBack()` | for a message you change so that it doesn't ping: gives it back what Discord sent a moment later, also if the connection breaks |
 | `download(url)` | a file from another service |
-| `upload(url, path, size)` | a file to an upload address Discord gave, without your login |
+| `upload(url, path, size)` | a file to an upload address Discord gave, without your login. `through=` changes it on the way |
+| `names_to_send(names)` | the names for files you upload: AnonymiseFileNames' while that is on |
 | `message_menu`, `user_menu`, `server_menu`, `role_menu`, `group_menu`, `channel_menu` | an entry in a right-click menu: `message_menu(NAME, "copy", "Copy It", on_click)`. The first entry in a channel's menu shows after a restart of Discord |
 | `picture_menu`, `emoji_menu`, `text_menu` | the same for what was right-clicked in a message; the handler gets it as its third argument |
 | `message_button` | a button over a message: `message_button(NAME, "copy", "Copy It", on_click, icon="Copy")`. `when=`, `needs_send=`, `own_label=` with `button_name()`: see `core/menus.py` |
 | `message_note(NAME, message, text, foot)` | a text under a message; False if this Phoenix can't show it |
 | `message_hover` | runs when the mouse rests on a message, for lookups nobody should wait for. It's no click, so it can only read, within the limits of automatic requests |
 | `ask_menu`, `Ask` | the same for something big: the first click asks, a second entry does it: `ask_menu("server", NAME, "wipe", "Wipe It", lambda gid: Ask("Wipe it all?", "Yes, Wipe It", lambda: wipe(gid)))` |
-| `notify(text)`, `local_message(channel, text)` | a banner; a message only you see |
+| `notify(text, seconds=20)`, `local_message(channel, text)` | a banner, `seconds` is optional; a message only you see |
 | `copy_text(text)`, `open_link(url)` | the clipboard, the browser |
 | `config(NAME)`, `save_config(NAME, dict)`, `data_dir()`, `cache_dir()` | your own data |
+| `save_keys(NAME, {"key": value})` | the same for a few keys: the others stay, also if a setting is changed at that moment |
 
-`account`, `chat_rows`, `pictures` and `role_info` are imported by their own name. Code that two plugins need goes in `core/`.
+`account`, `chat_rows`, `give_back`, `pictures` and `role_info` are imported by their own name. Code that two plugins need goes in `core/`.
 
 Fields may be missing or null: write `data.get("embeds") or []`. You don't have to check types beyond that. If Discord sends
 something odd, oncord skips the event and logs what was wrong.

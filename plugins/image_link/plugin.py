@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's ImageLink, GPL-3.0-or-later.
 """Keeps a picture's link visible in the message text. The message stays as it is, so copying, replying and editing
 work with the real text."""
 

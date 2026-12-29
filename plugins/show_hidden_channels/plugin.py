@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's ShowHiddenChannels, GPL-3.0-or-later.
 """Lists a server's channels you can't open. Discord sends most of them "obfuscated": only the id, kind, category and
 place are real. core/hidden_channels.py answers every request Phoenix makes about them, so none reaches Discord."""
 

@@ -2,7 +2,7 @@
 // SpotifyControls: panel.h's table, as in call_timer/native.addr.h, which says how each was found
 
 enum {
-    SC_NODE_STYLE = PANEL_WAIT + 1,   // node -> &mut StyleRefinement, as in oneko.addr.h
+    SC_NODE_STYLE = PANEL_WAIT + 1,   // node -> &mut StyleRefinement, as in follower.addr.h
     SC_TEXT_NEW,                      // for boxes.h, as in in_app_notices/native.addr.h
     SC_TEXT_INTO_ANY,
     SC_STYLE_DEBUG,

@@ -91,9 +91,9 @@ def test_download():
         def read(self, n=None):
             return b"abcdef"[:n]
 
-    kept = plugin_tools.urllib.request.urlopen
-    plugin_tools.urllib.request.urlopen = (
-        lambda req, timeout: asked.append((req.full_url, req.headers, timeout)) or Answer()
+    kept = plugin_tools.web.open_url
+    plugin_tools.web.open_url = (
+        lambda req, timeout, anywhere: asked.append((req.full_url, req.headers, timeout)) or Answer()
     )
     try:
         assert (
@@ -101,7 +101,7 @@ def test_download():
             and api.download("https://example.com/a", limit=2) == b"ab"
         )
     finally:
-        plugin_tools.urllib.request.urlopen = kept
+        plugin_tools.web.open_url = kept
     assert asked[0] == ("https://example.com/a", {"User-agent": "oncord"}, 10)
 
 

@@ -44,8 +44,8 @@ STAND_IN = {
 FIELDS = ("id", "username", "global_name", "avatar", "discriminator", "public_flags", "bot", "avatar_decoration_data")
 
 users = Recent(KEEP_USERS)  # id -> small user object
-failed = set()  # ids Discord won't show
-guild_of = {}  # channel id -> server id
+failed = Recent(KEEP_USERS)  # ids Discord won't show
+guild_of = Recent(100_000)  # channel id -> server id
 lock = threading.Lock()
 copies = MessageCopies(lock)  # messages with a mention nobody is known for
 waiting = Recent(1000)  # user id -> ids of those messages
@@ -63,7 +63,7 @@ def learn(u):
     uid = str(u["id"])
     with lock:
         users[uid] = small(u)
-        failed.discard(uid)
+        failed.pop(uid, None)
         stand_ins.pop(uid, None)
         msgs = [copies[i] for i in waiting.pop(uid, ()) if i in copies]
     for m in msgs:
@@ -145,7 +145,7 @@ def show_names(_channel_id, message_id, most=PER_CLICK):
         if user:
             learn(user)
         elif status in (403, 404):
-            failed.add(uid)
+            failed[uid] = True
             hidden += 1
         else:
             return "Discord didn't answer. Try again in a moment."
@@ -220,6 +220,16 @@ def on_dispatch(event, data):
         for u in users_in(data):
             learn(u)
     return False
+
+
+def on_resend(event, data):
+    """MessageLogger keeps a message as Discord sent it. An update without a text only changes something else."""
+    if not data.get("content"):
+        return False
+    changed, unknown = fill(data)
+    if unknown:
+        data["mentions"] = clickable(data, unknown)["mentions"]
+    return changed or bool(unknown)
 
 
 def on_send(op, d):

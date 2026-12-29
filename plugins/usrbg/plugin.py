@@ -22,7 +22,8 @@ DESCRIPTION = "Shows free profile banners from the USRBG project"
 CATEGORY = "Profiles"
 RESTART_NEEDED = True
 
-API_URL = "https://usrbg.is-hardly.online/users"
+SITE = "https://usrbg.is-hardly.online"
+API_URL = SITE + "/users"
 STAND_IN = "a_75737262672062616e6e657220686173"  # "usrbg banner has" in hex, so never a real hash
 REFRESH = 6 * 3600
 TIMEOUT = 15
@@ -50,8 +51,6 @@ lock = threading.Lock()
 
 
 def fetch(url, limit=LIMIT):  # tests replace this and _run
-    if not url.startswith("https://"):
-        raise ValueError("not an https address")  # the list says where the pictures are
     return download(url, timeout=TIMEOUT, limit=limit + 1)
 
 
@@ -100,9 +99,9 @@ def refresh():
 def image_url(uid):
     d = data["list"] or {}
     etag = (d.get("users") or {}).get(uid)
-    if not etag:
+    if not etag or d.get("endpoint") != SITE:  # no other host gets to know whose profile you open
         return None
-    return "{}/{}/{}{}?{}".format(d.get("endpoint"), d.get("bucket"), d.get("prefix") or "", uid, etag)
+    return "{}/{}/{}{}?{}".format(SITE, d.get("bucket"), d.get("prefix") or "", uid, etag)
 
 
 EVENTS = ("READY",)

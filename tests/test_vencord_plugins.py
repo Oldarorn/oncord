@@ -12,6 +12,8 @@ import gen_docs
 DOC = (ROOT / "docs" / "vencord-plugins.md").read_text(encoding="utf-8")
 # oncord's own, or from elsewhere: not in Vencord's list
 OWN = {
+    "ClipUpload",
+    "CursorBuddy",
     "HideActivities",
     "InAppNotices",
     "KeywordNotify",
@@ -22,6 +24,8 @@ OWN = {
     "NoTypingIndicators",
     "OneAccountOnline",
     "QuickCSS",
+    "SilenceUsers",
+    "Streaks",
 }
 WITHOUT_PORT = {"built in", "not needed", "not in oncord"}
 

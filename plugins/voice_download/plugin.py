@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's VoiceDownload, GPL-3.0-or-later.
 """A download button on voice messages. Discord signs these links, so the message is fetched again each time to get a
 fresh one."""
 

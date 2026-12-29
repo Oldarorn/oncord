@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's PlainFolderIcon, GPL-3.0-or-later.
 """Draws closed server folders with a plain folder icon."""
 
 NAME = "PlainFolderIcon"

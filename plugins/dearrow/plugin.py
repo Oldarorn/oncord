@@ -55,6 +55,7 @@ SETTINGS = define_settings(
     },
 )
 
+MOST_BYTES = 2_000_000
 API = "https://sponsor.ajay.app/api/branding?videoID={}"
 THUMB = "https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID={}&time={}"
 VIDEO = re.compile(r"youtube\.com/embed/([\w-]{11})")
@@ -83,21 +84,24 @@ def tidy(title):
 
 def best(entries):
     """The first entry, or {} if it was voted down or is YouTube's own."""
-    first = (entries or [None])[0]
-    good = isinstance(first, dict) and (first.get("votes") or 0) >= 0 and not first.get("original")
+    first = entries[0] if entries and isinstance(entries, list) else None
+    votes = first.get("votes") if isinstance(first, dict) else -1
+    good = (votes if isinstance(votes, int) else 0) >= 0 and not first.get("original")
     return first if good else {}
 
 
 def lookup(vid):
     try:
-        data = json.loads(download(API.format(vid), timeout=6).decode())
+        data = json.loads(download(API.format(vid), timeout=6, limit=MOST_BYTES).decode())
     except urllib.error.HTTPError as error:
         if error.code != 404:
             raise
         data = {}  # nobody sent anything for this video
+    data = data if isinstance(data, dict) else {}
     title = best(data.get("titles")).get("title")
     timestamp = best(data.get("thumbnails")).get("timestamp")
-    return tidy(title) if title else None, None if timestamp is None else THUMB.format(vid, timestamp)
+    title = tidy(title) if title and isinstance(title, str) else None
+    return title, THUMB.format(vid, timestamp) if type(timestamp) in (int, float) else None
 
 
 def apply(msg):

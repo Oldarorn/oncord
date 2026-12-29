@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's ViewIcons, GPL-3.0-or-later.
 """Shows avatars, banners and icons big, in a dialog or in the browser. Picture hashes are noted from what Discord
 sends Phoenix; others are asked for. Animated pictures are always WebP, whatever the format setting."""
 

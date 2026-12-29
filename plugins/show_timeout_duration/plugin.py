@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's ShowTimeoutDuration, GPL-3.0-or-later.
 """Shows when a member's timeout ends, after their name. Loaded messages don't say it, but GUILD_MEMBERS_CHUNK does.
 An end time, not a countdown, because Phoenix builds a row once."""
 

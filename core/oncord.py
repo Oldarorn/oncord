@@ -14,17 +14,19 @@ ROOT = CORE.parent
 LEARNED = {
     "oncord_api": ("API_HEADERS", "API_BASE"),
     "account": ("me", "yours", "profiles"),
+    "blocked_people": ("lists",),
     "logins": ("sessions", "seen", "opened"),
     "clock": ("_now", "_accounts"),
     "looks": ("emptied",),
     "local_only": ("_messages", "_files"),
+    "discord_reached": ("_state", "_open", "_timers"),
     "oncord_guilds": ("guilds", "channels", "my_roles", "voice", "me", "gone"),
 }
 
 
 def _forget_older_modules():
     """Returns them: {name: module}."""
-    ours = {path.stem for path in CORE.glob("*.py")}
+    ours = {path.stem for path in CORE.glob("*.py")} - {"upstream"}  # that one is the running proxy's
     old = {name: m for name, m in list(sys.modules.items()) if name in ours or name.startswith("oncord_")}
     # their threads exit on their next round
     for name, step in (
@@ -62,8 +64,13 @@ _older = _forget_older_modules() if __name__.startswith("__mitmproxy_script__") 
 if str(CORE) not in sys.path:
     sys.path.insert(0, str(CORE))
 
+import colours
+import theme_files
+import theme_share
+
 import account
 import connections_page
+import discord_reached
 import facade
 import gateway
 import gateway_codec
@@ -91,14 +98,20 @@ import themes
 import updater
 
 # mitmproxy finds its hooks by name
+from discord_reached import (  # noqa: F401
+    server_connect,
+    server_connect_error,
+    server_disconnected,
+    tls_established_server,
+    tls_failed_server,
+)
 from gateway import websocket_end, websocket_message  # noqa: F401
 from http_traffic import (  # noqa: F401
     request,
     response,
     responseheaders,
-    server_connect_error,
-    tls_failed_server,
 )
+from picture_lane import next_layer  # noqa: F401
 
 facade.join(
     __name__,
@@ -186,9 +199,10 @@ def wire():
         send_event=gateway.send_plugin_event,
         connected=lambda: bool(injector.GATEWAYS),
         notify=notices.notify,
-        notice=lambda title, body="": notices.show_notice(title, body),
+        notice=notices.notice,
         settings=settings,
         save_config=settings_store.save_config,
+        save_keys=settings_store.save_keys,
         my_id=account.my_id,
         resend_presence=presence.resend_presence,
         log=lambda text: log.info("%s", text),
@@ -209,12 +223,18 @@ def wire():
 def start():
     """The background threads: the native page's files, themes and the updater."""
     paths.keep_private()
+    themes_off = theme_files.at_start()
     oncord_api.hooks.update(menu_changed=oncord_native.write_menu, menu_when_changed=oncord_native.write_when)
     message_notes.start()
+    theme_share.start()
     own_plugins.start()
+    colours.start()
     oncord_native.start(settings_store.settings_mtime)
     themes.start()
+    if themes_off:
+        notices.later("Themes", themes_off)
     updater.start()
+    discord_reached.start()
     logs.log.info("oncord v%s (%s install)", updater.shown_version(), updater.install_kind())
 
 

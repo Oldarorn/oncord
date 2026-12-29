@@ -312,7 +312,15 @@ int main(void) {
     print("PlatformIndicators names ok")
 
 
+def test_deep_data():
+    deep = {"username": "a", "id": "61", "display_name_styles": None}
+    for _ in range(5000):
+        deep = {"x": [deep]}
+    assert P["PlatformIndicators"].walk(deep), "found at any depth"
+
+
 if __name__ == "__main__":
+    test_deep_data()
     test_parity_platform_indicators()
     test_switched_on_later()
     test_never_your_own_style()

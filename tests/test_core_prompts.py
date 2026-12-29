@@ -37,7 +37,7 @@ def test_core_prompts():
     # every desktop notification goes here instead of the screen
     shown = []
     real_desktop_notify = notices.desktop_notify
-    notices.desktop_notify = lambda text, title="oncord", action=None: shown.append((text, title, action)) or True
+    notices.desktop_notify = lambda text, title="oncord", action=None, **_: shown.append((text, title, action)) or True
     restarts = []
     oncord.restart_discord = lambda: restarts.append(1)
 
@@ -198,7 +198,7 @@ def test_core_prompts():
         desktop.shutil.which = lambda c: "/usr/bin/notify-send" if c == "notify-send" else None
         desktop.os.name = "posix"
         assert real_desktop_notify("hi **there**")
-        assert launched[-1][0] == ["notify-send", "-a", "oncord", "oncord", "hi there"], launched[-1][0]
+        assert launched[-1][0] == ["notify-send", "-a", "oncord", "--", "oncord", "hi there"], launched[-1][0]
         clicked = []
         plain_popen = desktop.subprocess.Popen
 
@@ -217,12 +217,13 @@ def test_core_prompts():
         n_before = len(launched)
         answers(1, "")  # an old notify-send
         desktop._notify_send_action("oncord", "x", ("Restart Discord", lambda: clicked.append(1)))
-        assert len(launched) == n_before + 1 and launched[-1][0] == ["notify-send", "-a", "oncord", "oncord", "x"]
+        assert len(launched) == n_before + 1 and launched[-1][0] == ["notify-send", "-a", "oncord", "--", "oncord", "x"]
         desktop.subprocess.Popen = plain_popen
         desktop.shutil.which = lambda c: "/usr/bin/osascript" if c == "osascript" else None
         assert real_desktop_notify('say "hi"', title="oncord", action=("Restart", lambda: None))
         args = launched[-1][0]
-        assert args[0] == "osascript" and args[-2:] == ['say "hi"', "oncord"] and 'say "hi"' not in " ".join(args[:-2])
+        assert args[0] == "osascript" and args[-3:] == ["oncord", 'say "hi"', "oncord"]
+        assert 'say "hi"' not in " ".join(args[:-3])
         desktop.shutil.which = lambda c: None
         assert real_desktop_notify("x") is False
         notices.notify("plugin alert")

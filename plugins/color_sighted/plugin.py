@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's ColorSighted, GPL-3.0-or-later.
 """Draws every status mark as a round dot, except the phone of a mobile status."""
 
 NAME = "ColorSighted"

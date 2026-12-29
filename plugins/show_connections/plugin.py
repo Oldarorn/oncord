@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's ShowConnections, GPL-3.0-or-later.
 """Shows a person's connected accounts in the small profile, from the answer Phoenix asks for when it opens."""
 
 from urllib.parse import quote

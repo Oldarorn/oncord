@@ -9,6 +9,7 @@ import sys
 import tarfile
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.request import url2pathname
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
@@ -64,7 +65,7 @@ def test_updater():
     updater._get = real_get
 
     page_url = f"https://github.com/{updater.REPO}/releases/latest"
-    real_urlopen, real_kind = updater.urllib.request.urlopen, updater.install_kind
+    real_urlopen, real_kind = updater.web.open_url, updater.install_kind
 
     class Page(io.BytesIO):
         def geturl(self):
@@ -77,7 +78,7 @@ def test_updater():
             return Page()
         raise updater.urllib.error.HTTPError(req.full_url, code, "no", {}, None)
 
-    updater.urllib.request.urlopen = limited
+    updater.web.open_url = limited
     updater.install_kind = lambda: "linux"
     version, assets = updater.latest_release()
     assert version == "0.3.1" and assets["oncord-update-linux.tar.gz"].endswith(
@@ -92,7 +93,8 @@ def test_updater():
         raise SystemExit("a broken GitHub isn't a limit")
     except updater.urllib.error.HTTPError:
         pass
-    updater.urllib.request.urlopen, updater.install_kind = real_urlopen, real_kind
+    updater.web.open_url, updater.install_kind = real_urlopen, real_kind
+    updater._get = lambda url, timeout=0: updater.urllib.request.urlopen(url)  # the files are on this PC
 
     tmp = Path(tempfile.mkdtemp(prefix="oncord-updater-test-"))
 
@@ -330,6 +332,30 @@ def test_updater():
     updater._progress(5, 0)  # a server that doesn't say the size
     assert seen == list(range(5, 101, 5)), seen
     updater.hooks["changed"] = lambda: None
+
+    # what an update left can't be cleared, as something is mounted in it: the page must not go on looking
+    kept = {k: getattr(updater, k) for k in ("ROOT", "DATA", "install_kind", "latest_release")}
+    clear, warned, log = updater.install_folder.clear, [], updater.hooks["log"]
+
+    def stuck(_folder):
+        raise error
+
+    updater.install_folder.clear = stuck
+    updater.hooks["log"] = SimpleNamespace(info=lambda text, *args: warned.append(text % args))
+    updater.ROOT = Path(tempfile.mkdtemp()) / "app"
+    updater.DATA = updater.ROOT.parent
+    updater._work_folder().mkdir(parents=True)
+    updater.install_kind = lambda: "linux"
+    updater.latest_release = lambda: (updater.current_version(), {})
+    try:
+        for error in (updater.install_folder.Refused("mounted"), OSError("busy")):
+            if os.name != "nt":
+                updater.check_now()
+                assert updater.status["state"] == "current" and str(error) in warned[-1], (updater.status, warned)
+    finally:
+        updater.install_folder.clear, updater.hooks["log"] = clear, log
+        for name, value in kept.items():
+            setattr(updater, name, value)
 
     import settings_page
 

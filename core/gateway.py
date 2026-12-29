@@ -6,7 +6,10 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
+import theme_share
+
 import account
+import blocked_people
 import clock
 import connections_page
 import devices
@@ -157,6 +160,10 @@ def _dispatch(event, d, works=None):
     except Exception:
         log.exception("could not note the people in %s", event)
     try:
+        blocked_people.on_dispatch(event, d)
+    except Exception:
+        log.exception("could not note whom you blocked in %s", event)
+    try:
         devices.on_dispatch(event, d)
     except Exception:
         log.exception("could not note the devices in %s", event)
@@ -168,8 +175,14 @@ def _dispatch(event, d, works=None):
         open_channel.on_dispatch(event, d)
     except Exception:
         log.exception("could not bring the waiting messages up to date with %s", event)
+    try:
+        theme_share.on_dispatch(event, d)
+    except Exception:
+        log.exception("could not look for a theme in %s", event)
     if event == "READY":
         changed = _on_ready(d)
+    elif event == "USER_UPDATE":
+        account.on_user_update(d)
     try:
         clock.on_dispatch(event, d)
     except Exception:
@@ -201,6 +214,7 @@ def _on_ready(d):
     try:
         account.on_ready(d)
         oncord_api.menu_update("user", *account.yours)  # entries that are only in your own menu
+        menus.account_changed()
         # also in GET /users/@me/connections
         changed = isinstance(d, dict) and connections_page.on_connections_response(d.get("connected_accounts"))
     except Exception:
@@ -284,6 +298,7 @@ def _another_account(connection):
         for p in plugin_loader.active().with_hook("on_account"):
             plugin_loader.call(p, "on_account")
         oncord_api.menu_update("user", *account.yours)
+        menus.account_changed()
     presence.switched_account()
 
 

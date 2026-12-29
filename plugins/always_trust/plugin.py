@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's AlwaysTrust, GPL-3.0-or-later.
 """Skips Discord's questions about web links and risky downloads."""
 
 import chat_rows

@@ -6,6 +6,8 @@
 """Decides whether your replies start with the ping on or off. Where native.c can't set the reply bar, the ping is taken
 out when the reply is sent, and the bar keeps saying "@ ON". It never adds one: you may have switched it off by hand."""
 
+import threading
+
 import chat_rows
 import oncord_guilds
 import oncord_native
@@ -57,9 +59,10 @@ SETTINGS = define_settings(
     },
 )
 
+lock = threading.RLock()  # the settings page, Discord's events and the start all write FILE
 authors = Recent(KEEP)  # message id -> (author id, guild id or None)
-roles = {}  # (guild id, user id) -> [role ids]
-channel_guild = {}  # channel id -> guild id
+roles = Recent(100_000)  # (guild id, user id) -> [role ids]
+channel_guild = Recent(100_000)  # channel id -> guild id
 
 
 def list_ids():
@@ -72,20 +75,22 @@ def is_listed(author, guild, ids):
 
 def write_listed():
     """Every message we know by someone on the list, for native.c."""
-    ids = list_ids()
-    FILE.clear()
-    if ids:
-        for mid, (author, guild) in list(authors.items()):
-            if is_listed(author, guild, ids):
-                FILE.set(mid, "1")
-    FILE.write()
+    with lock:
+        ids = list_ids()
+        FILE.clear()
+        if ids:
+            for mid, (author, guild) in list(authors.items()):
+                if is_listed(author, guild, ids):
+                    FILE.set(mid, "1")
+        FILE.write()
 
 
 def tell_native(mid):
     """One new message, before Phoenix gets it."""
-    ids = list_ids()
-    if FILE.set(mid, "1" if ids and is_listed(*authors[mid], ids) else None):
-        FILE.write()
+    with lock:
+        ids = list_ids()
+        if FILE.set(mid, "1" if ids and is_listed(*authors[mid], ids) else None):
+            FILE.write()
 
 
 def note_roles(guild, user, new):

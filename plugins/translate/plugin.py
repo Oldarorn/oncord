@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's Translate, GPL-3.0-or-later.
 """Translates messages, and with its switch in the chat bar what you send, through Google Translate's keyless gtx
 endpoint."""
 
@@ -56,6 +57,7 @@ SETTINGS = define_settings(
     },
 )
 
+MOST_BYTES = 2_000_000
 URL = "https://translate.googleapis.com/translate_a/single"
 SEND_TIMEOUT = 5  # seconds: your message waits for it
 NOTICE = 250  # characters that fit in a notice
@@ -140,10 +142,12 @@ def lang_name(code):
 def google(text, target, timeout=8):
     """(translation, detected source code); raises on failure."""
     q = urllib.parse.urlencode({"client": "gtx", "sl": "auto", "tl": target, "dt": "t", "q": text})
-    data = json.loads(download(URL + "?" + q, timeout=timeout))
+    data = json.loads(download(URL + "?" + q, timeout=timeout, limit=MOST_BYTES))
     # [[["translated", "original", ...], ...], null, "detected", ...]
-    out = "".join(part[0] for part in data[0] or [] if isinstance(part, list) and part and part[0])
-    return out, data[2] if len(data) > 2 else None
+    if not isinstance(data, list) or not data or not isinstance(data[0], list | None):
+        raise ValueError("not a translation")
+    out = "".join(part[0] for part in data[0] or [] if isinstance(part, list) and part and isinstance(part[0], str))
+    return out, data[2] if len(data) > 2 and isinstance(data[2], str) else None
 
 
 def message_text(cid, mid):

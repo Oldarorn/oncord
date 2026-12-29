@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's iLoveSpam, GPL-3.0-or-later.
 """Shows messages from people Discord marks as spammers, by clearing that user flag. Your own stays: your
 account is saved from what Phoenix was given."""
 

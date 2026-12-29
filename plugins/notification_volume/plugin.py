@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's NotificationVolume, GPL-3.0-or-later.
 """Tells native.c how loud Discord's own sounds may be. native-notification-volume.txt has "@volume<TAB>40"; native.c
 looks at it twice a second at most."""
 

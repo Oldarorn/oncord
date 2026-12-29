@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from native_c import CC, COMPAT, CORE, FILES, NATIVE
 
 if sys.platform != "linux" or not CC:
-    print("native reload: Linux with a C compiler only, skipped")
+    print("SKIPPED: needs a C compiler on Linux")
     sys.exit(0)
 
 rows = (NATIVE / "chat_rows.h").read_text(encoding="utf-8")

@@ -21,6 +21,7 @@ oncord.CONFIG = Path(tempfile.mkdtemp()) / "settings.json"
 from mitmproxy.test import tflow, tutils
 
 import account
+import blocked_people
 import menus
 import music_apps
 import oncord_api
@@ -37,7 +38,7 @@ sent = []  # events pushed to Phoenix: (event, data)
 notes = []
 oncord_api.hooks["send_event"] = lambda e, d: sent.append((e, d))
 oncord_api.hooks["connected"] = lambda: True
-oncord_api.hooks["notify"] = notes.append
+oncord_api.hooks["notify"] = lambda text, **_: notes.append(text)
 
 
 def menu(kind, plugin, action, *ids, target=""):
@@ -115,6 +116,7 @@ def go_to(cid):
 def dispatch(event, data):
     """Returns oncord_api.DROP if one dropped it, else the (edited) data."""
     oncord_guilds.on_dispatch(event, data)
+    blocked_people.on_dispatch(event, data)
     open_channel.on_dispatch(event, data)
     for p in plugin_loader.active().with_hook("on_dispatch"):
         if oncord._call(p, "on_dispatch", event, data) is oncord_api.DROP:

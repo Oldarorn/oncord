@@ -78,7 +78,7 @@ int main(void) {
     where(1, 0), where(1, 1), where(0, 0), where(0, 1);
     /* room to type: off, on, stays in a narrow bar, off, off */
     struct chat_button b[5] = {{0}, {.on = 1}, {.narrow = 1}, {0}, {0}};
-    struct { float width; int narrow; } bars[] = {{0, 0}, {1200, 0}, {586, 0}, {545, 0}, {506, 0}, {460, 0}, {441, 1}, {300, 1}};
+    struct { float width; int narrow; } bars[] = {{0, 0}, {1200, 0}, {586, 0}, {545, 0}, {479, 0}, {460, 0}, {441, 1}, {300, 1}};
     for (int i = 0; i < 8; i++) {
         int shown[5] = {1, 1, 1, 0, 1}, room = cb_fit(bars[i].width, bars[i].narrow), n = cb_choose(b, shown, 5, room);
         printf("%g fits %d: %d of them,", bars[i].width, room, n);
@@ -110,9 +110,9 @@ write 0 narrow 1: 0 0 0 0
 1200 fits 8: 4 of them, 1 1 1 0 1
 586 fits 3: 3 of them, 1 1 1 0 0
 545 fits 2: 2 of them, 0 1 1 0 0
-506 fits 1: 1 of them, 0 0 1 0 0
+479 fits 1: 1 of them, 0 0 1 0 0
 460 fits 0: 1 of them, 0 0 1 0 0
-441 fits 1: 1 of them, 0 0 1 0 0
+441 fits 2: 2 of them, 0 1 1 0 0
 300 fits 0: 1 of them, 0 0 1 0 0
 0.000 0.000 1.000 1.000
 0.000 0.000 0.000 1.000

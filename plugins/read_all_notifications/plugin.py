@@ -38,6 +38,7 @@ RESTART_NEEDED = False
 FILE = chat_rows.ChatFile("read-all")  # @text: what the button says
 READ_ALL, SURE = "Read All", "Sure?"
 ASK_FOR = 20.0  # seconds the button says "Sure?"
+CHANGED = "You changed accounts, so nothing was marked as read."
 NOT_BEFORE = 1.0  # a double click on "Read All" is no yes
 
 SETTINGS = define_settings(
@@ -199,9 +200,9 @@ def kind_of(c):
     return None
 
 
-def unread():
+def unread(kinds=None):
     read = marks().read
-    kinds = ("guild", "thread", "dm") if SETTINGS.store.includeDMs else ("guild", "thread")
+    kinds = kinds or (("guild", "thread", "dm") if SETTINGS.store.includeDMs else ("guild", "thread"))
     channels = oncord_guilds.all_channels()
     closed = {c["id"] for c in channels if c["hidden"]} | set(hidden_channels.listed())  # you can't open them
     return [
@@ -239,11 +240,11 @@ def plural(n, word):
     return "{} {}{}".format(n, word, "" if n == 1 else "s")
 
 
-def read_all(todo):
-    still, read = dict(unread()), marks().read  # or read since the question
+def read_all(todo, kinds=None, word="channel"):
+    still, read = dict(unread(kinds)), marks().read  # or read since the question
     todo = [(c, m) for c, m in todo if c in still and id_number(m) > id_number(read[c])]
     done, error = mark(todo)
-    return error or "Done: {} now read.".format(plural(done, "channel"))
+    return error or f"Done: {plural(done, word)} now read."
 
 
 def ask_all(_gid):
@@ -255,7 +256,7 @@ def ask_all(_gid):
 
     def yes():
         if account != my_id():
-            return "You changed accounts, so nothing was marked as read."
+            return CHANGED
         return read_all(todo)
 
     return Ask(
@@ -263,6 +264,18 @@ def ask_all(_gid):
         f"Yes, Mark {count} as Read",
         yes,
     )
+
+
+def ask_dms():
+    todo, account = unread(("dm",)), my_id()
+    if not todo:
+        return "Nothing unread."
+    count = plural(len(todo), "DM")
+
+    def yes():
+        return CHANGED if account != my_id() else read_all(todo, ("dm",), "DM")
+
+    return Ask(f"Mark {count} as read? You can't undo it.", f"Yes, Mark {count} as Read", yes)
 
 
 button_lock = threading.Lock()
@@ -322,3 +335,4 @@ def on_command(args):
 
 label(READ_ALL)
 ask_menu("server", NAME, "all", "Mark All Servers as Read", ask_all)
+ask_menu("dms", NAME, "dms", "Mark All DMs as Read", ask_dms)

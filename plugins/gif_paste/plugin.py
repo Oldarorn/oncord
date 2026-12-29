@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's GifPaste, GPL-3.0-or-later.
 """Puts a picked GIF's link in the message box. native.c replaces Phoenix's own send with typing the link."""
 
 NAME = "GifPaste"

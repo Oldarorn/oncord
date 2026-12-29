@@ -10,7 +10,7 @@
 #define ONCORD_OVERLAY_H
 
 #define OV_MAIN_SCOPE 0xff   // the others are popout windows
-#define OV_MAX_CBS 8
+#define OV_MAX_CBS 12
 
 // Phoenix's Vec<AnyElement> {cap, ptr, len}; an AnyElement is 32 bytes.
 struct ov_vec {
@@ -25,6 +25,8 @@ typedef void *(*ov_auth_cb)(void *root, void *theme);
 static ov_list_cb ov_list_cbs[OV_MAX_CBS];
 static ov_auth_cb ov_auth_cbs[OV_MAX_CBS];
 static int ov_nlist, ov_nauth;
+static size_t ov_theirs;   // how many are Phoenix's own in the list being filled
+static int ov_quiet;       // the user is choosing a part of Discord (quick_css/native.edit.c): notices wait
 
 typedef void *(*ov_overlays_fn)(void *sret, void *a, void *b, uintptr_t scope, void *window, void **cx);
 typedef void *(*ov_auth_fn)(void *theme, uintptr_t flag, void *args);
@@ -37,8 +39,10 @@ static void *ov_overlays_hook(void *sret, void *a, void *b, uintptr_t scope, voi
 #else
     void *r = ov_orig(sret, a, b, scope, window, cx);
 #endif
-    if ((uint8_t)scope == OV_MAIN_SCOPE && sret)
+    if ((uint8_t)scope == OV_MAIN_SCOPE && sret) {
+        ov_theirs = ((struct ov_vec *)sret)->len;
         for (int i = 0; i < ov_nlist; i++) ov_list_cbs[i]((struct ov_vec *)sret, window, cx);
+    }
     return r;
 }
 

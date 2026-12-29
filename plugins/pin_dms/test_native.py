@@ -28,11 +28,19 @@ CODE = (
     + THEME
     + r"""
 #define LOG(...) ((void)0)
+#ifdef _WIN32   // the menu's call has its own order of arguments there
+#define NATIVE_WINDOWS 1
+#else
+#define NATIVE_WINDOWS 0
+#endif
 #define CALL_OUT(f, out, ...) (f)((out), __VA_ARGS__)
 enum { PD_ORDER, PD_SYNC, PD_ROWS, PD_ITEMS, PD_ITEM, PD_ROW, PD_THEME, PD_OPEN, PD_COUNT };
+enum { PD_WORKSPACE };
 struct str { const char *p; size_t n; };
 struct native_fn { uint64_t addr; };
 struct native_build { struct native_fn fn[PD_COUNT]; };
+static const uint8_t workspace_type[16] = {9, 8, 7};
+#define NATIVE_DATA(b, i) workspace_type
 static struct { uintptr_t div_location, token_names; uint32_t ntokens; uint64_t tokens_fnv; } page_build, *B = &page_build;
 static uintptr_t base;
 static void *fns[PD_COUNT];
@@ -90,6 +98,30 @@ static void bx_icon(uint8_t *box, const char *name, uint32_t rgba, uint32_t size
     snprintf(last_icon, sizeof last_icon, "%s", name);
     bx_push(box, any);
 }
+// mouse.h and menu_entries.h
+#define ME_ITEM 0x220
+#define CP_HANDLE 32
+enum ms_kind { MS_DOWN, MS_MOVE, MS_UP, MS_RIGHT };
+enum { ME_DMS = 9 };
+struct ms_event { enum ms_kind kind; float at[2]; void *window, *app; };
+typedef void (*ms_hear_fn)(int which, const struct ms_event *e);
+static ms_hear_fn heard;
+static uint8_t *ear;
+static void ms_listen_both(uint8_t *box, ms_hear_fn hear, int which) { (void)which; heard = hear, ear = made_of(box)->style; }
+static void cr_put(uint8_t *s, size_t field, uint32_t tag, float v) { memcpy(s + field, &tag, 4), memcpy(s + field + 4, &v, 4); }
+struct me_vec { size_t cap; uint8_t *ptr; size_t len; };
+struct me_item_fns { void (*grow)(void *); };
+struct me_sub { const struct me_item_fns *f; const char *gate; uint64_t a, b; int kind; const char *group; };
+#define ME_VEC_EMPTY ((uint8_t *)16)
+static size_t entries = 3;
+static int me_make_menu_item(uint8_t *out, const void *e, const void *ctx) { (void)out, (void)e, (void)ctx; return 1; }
+static size_t me_rows(struct me_vec *v, int kind, uint64_t a, uint64_t b, int top, const char *group, size_t size,
+    void (*grow)(void *), int (*make)(uint8_t *, const void *, const void *), const struct me_sub *of) {
+    assert(kind == ME_DMS && a == 1 && !b && !top && !group && size == ME_ITEM && make && !strcmp(of->gate, "PinDMs"));
+    (void)grow;
+    return v->len = entries;
+}
+static int cp_handle_ok(const uint8_t *h) { return h[0] != 0; }
 static void bx_click(uint8_t *box, const char *id, bx_click_fn fn) { assert(id && *id); made_of(box)->click = fn; }
 static uint64_t open_chat;
 static uint64_t view_id(void *fn, void *view, void *app) { (void)fn, (void)view, (void)app; return open_chat; }
@@ -195,6 +227,31 @@ static const char *row(size_t index, struct pd_slots slots) {
 }
 #define ROW(i, want) assert(!strcmp(row(i, slots), want))
 
+static int opened;
+#if NATIVE_WINDOWS
+static void deploy(uint8_t *workspace, uint64_t *title, float x, float y, struct me_vec *rows, void **app) {
+#else
+static void deploy(uint8_t *workspace, uint64_t *title, struct me_vec *rows, void **app, float x, float y) {
+#endif
+    assert(workspace[0] == 42 && !title[0] && title[2] == strlen("oncord-dm-list"));
+    assert(!memcmp((const char *)(uintptr_t)title[1], "oncord-dm-list", title[2]));
+    assert(rows->len == 3 && *app == &opened && x == 130 && y == 890);
+    opened++;
+}
+// What listens for a right click in this row: 0 nothing, 1 the row but its buttons, 2 all below it, 3 a title
+static int listens(size_t index, struct pd_slots slots) {
+    uint8_t out[32] __attribute__((aligned(16))) = {3};
+    void *cx[2] = {0};
+    pd_count = 0, ear = NULL;
+    if (index >= slots.n + slots.more + 1) ask();
+    pd_row_after(out, index, &slots, cx);
+    if (!ear) return 0;
+    if (!ear[PD_POSITION]) return 3;
+    struct made *holder = *(struct made **)(out + 8);
+    assert(*(int *)out == 2 && holder->n == 2 && holder->child[0].kind == 3);   // Phoenix's row is still there
+    return *(float *)(ear + PD_INSET + 8 + 4) > 60 ? 1 : *(float *)(ear + BX_SIZE + 8 + 4) == PD_BELOW ? 2 : -1;
+}
+
 static uint64_t theme[26];
 static uint8_t *fake_theme(void *app) { return app; }
 static const struct native_build with_theme = {.fn[PD_THEME] = {1}};
@@ -280,6 +337,39 @@ int main(int argc, char **argv) {
     list(""); assert(ask().p == phoenix && !pd_last);
     assert(pd_order((struct pd_ids){NULL, 5}).p == NULL);
     assert(pd_order((struct pd_ids){phoenix, PD_MAX_DMS + 1}).p == phoenix && !pd_last);
+
+    // the empty spots: only the heading, the titles and what's below the last DM listen for a right click
+    list("abcdef");
+    assert(!listens(3, slots) && !listens(10, slots));   // a build without the menu
+    pd_deploy = (void *)deploy;
+    for (size_t i = 0; i < 12; i++) {
+        int want = i == 3 ? 1 : i == 4 || i == 6 || i == 7 ? 3 : i == 10 ? 2 : 0;
+        assert(listens(i, slots) == want);
+    }
+    slots.more = 2;
+    for (size_t i = 0; i < 12; i++) assert(!listens(i, slots));
+    slots.more = 1;
+    uint64_t ctx[5] = {1, 42, 0, 0, 0};
+    struct ms_event e = {MS_RIGHT, {130, 890}, NULL, &opened};
+    heard(0, &e);
+    assert(!opened);              // the workspace isn't known yet
+    pd_keep_workspace((void **)ctx);
+    heard(0, &e);
+    assert(!opened);              // another view's
+    memcpy(ctx + 3, workspace_type, 16);
+    pd_keep_workspace((void **)ctx);
+    heard(0, &e);
+    assert(opened == 1);
+    e.kind = MS_DOWN, heard(0, &e);
+    e.kind = MS_RIGHT, entries = 0, heard(0, &e);
+    entries = 3, is_on = 0, heard(0, &e);
+    assert(opened == 1);          // a left click, no entries, switched off
+    is_on = 1;
+    int was = pd_was_on;
+    pd_was_on = 0;
+    assert(!listens(3, slots) && !listens(10, slots));
+    pd_was_on = was;
+    pd_deploy = NULL;
 
     // more lists than copies: each answer stays right
     for (int r = 0; r < 3; r++)

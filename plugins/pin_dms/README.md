@@ -6,6 +6,8 @@ it out again. DMs in no group follow under "Other", in Discord's own order with 
 
 "Add to New DM Group" makes a group called "Group 1" (or the next free number) and puts the chat in it.
 
+Right-click an empty spot in the DM list to make a group, or to fold or open all of them.
+
 Click a group's title to fold it, and again to open it. The chat you have open stays.
 The title over the DMs in no group folds too with "Fold the other DMs too" in the settings.
 

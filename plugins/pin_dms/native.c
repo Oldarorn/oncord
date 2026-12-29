@@ -14,6 +14,9 @@
 // PD_REGION  draws the sidebar, a view of its own: notifying the workspace runs the sync, but the
 //            new order shows only once the sidebar is notified too (pd_tick).
 
+// A right click on an empty spot opens a menu of ours (pd_open_menu): on the heading, a title or the space
+// below the DMs. Only those rows have a box that listens, so no other row can open it.
+
 // Anything unexpected (a length, a flag, no memory) leaves Phoenix's list as it is.
 
 #include "native.addr.h"
@@ -23,6 +26,8 @@
 #include "../../preload/native/panel.h"
 #include "../../preload/native/view.h"
 #include "../../preload/native/regions.h"
+#include "../../preload/native/menu_entries.h"
+#include "../../preload/native/mouse.h"
 
 #define PD_NAME "PinDMs"
 #define PD_VIEW 3
@@ -139,6 +144,7 @@ struct pd_copy {
 };
 static struct pd_copy pd_copies[PD_COPIES];   // Phoenix may still read the last ones
 static int pd_next_copy;
+static size_t pd_count;                       // the DMs in the last PD_ORDER call
 static const struct pd_copy *pd_last;         // what the last PD_ORDER call returned, NULL: Phoenix's
 
 static const struct pd_member *pd_find(uint64_t id) {
@@ -167,6 +173,7 @@ static int pd_arrange(struct pd_copy *c) {
 
 static struct pd_ids pd_order(struct pd_ids in) {
     pd_last = NULL;
+    pd_count = in.n;
     if (!pd_now.ndms || !in.p || !in.n || in.n > PD_MAX_DMS || (uintptr_t)in.p % 8) return in;
     for (int i = 0; i < PD_COPIES; i++) {
         struct pd_copy *c = &pd_copies[i];
@@ -287,6 +294,65 @@ static const struct {
     bx_click_fn fn;
 } PD_CLICKED[PD_MAX_GROUPS + 1] = {PD_CLICKS(PD_CLICK_ENTRY)};
 
+static struct me_item_fns pd_item_fns;
+static void *pd_deploy;            // NULL: no menu on this build
+static uint8_t pd_workspace[CP_HANDLE] __attribute__((aligned(8)));
+
+// Of a Context<Workspace>, which has it after the app.
+static void pd_keep_workspace(void **cx) {
+    if (pd_deploy && !memcmp(cx + 3, NATIVE_DATA(pd_b, PD_WORKSPACE), 16)) memcpy(pd_workspace, cx + 1, sizeof pd_workspace);
+}
+
+// Phoenix takes the title and the rows. A capacity of 0 is a text that Rust won't free.
+static void pd_open_menu(const struct ms_event *e) {
+    struct {
+        size_t cap;
+        const char *p;
+        size_t n;
+    } title = {0, "oncord-dm-list", 14};
+    static const struct me_sub of = {&pd_item_fns, PD_NAME, 1, 0, ME_DMS, NULL};
+    struct me_vec rows = {0, ME_VEC_EMPTY, 0};
+    if (!cp_handle_ok(pd_workspace)) return;
+    if (!me_rows(&rows, ME_DMS, 1, 0, 0, NULL, ME_ITEM, pd_item_fns.grow, me_make_menu_item, &of)) return;
+    void *app = e->app;
+#if NATIVE_WINDOWS
+    ((void (*)(void *, void *, float, float, void *, void *))pd_deploy)(pd_workspace, &title, e->at[0], e->at[1], &rows, &app);
+#else
+    ((void (*)(void *, void *, void *, void *, float, float))pd_deploy)(pd_workspace, &title, &rows, &app, e->at[0], e->at[1]);
+#endif
+    LOG("PinDMs: opened the DM list's menu\n");
+}
+static void pd_heard(int which, const struct ms_event *e) {
+    (void)which;
+    if (e->kind == MS_RIGHT && pd_deploy && native_on(PD_NAME)) pd_open_menu(e);
+}
+
+// Puts a box that listens over the row (an AnyElement, moved). It takes no room in the list, which cuts it off at its
+// end. The heading's leaves its buttons free: + and, under the mouse, one with three dots.
+#define PD_POSITION 0x275          // StyleRefinement: u8, 1 absolute
+#define PD_INSET 0x1c8             //   four lengths: top, right, bottom, left
+#define PD_BUTTONS_ROOM 84
+#define PD_BELOW 4000
+static void pd_listen(uint8_t *row, int heading) {
+    static bx_box holder, ear;
+    bx_any any;
+    uint8_t *hs = pd_deploy ? bx_column(holder, 0) : NULL, *es = hs ? bx_new(ear) : NULL;
+    if (!es) return;
+    cr_put(hs, BX_SIZE, 2, 1);
+    es[PD_POSITION] = 1;
+    bx_side(es, PD_INSET, BX_TOP, 0);
+    bx_side(es, PD_INSET, BX_LEFT, 0);
+    bx_side(es, PD_INSET, BX_RIGHT, heading ? PD_BUTTONS_ROOM : 0);
+    if (heading) bx_side(es, PD_INSET, BX_BOTTOM, 0);
+    else bx_side(es, BX_SIZE, 1, PD_BELOW);
+    ms_listen_both(ear, pd_heard, 0);
+    memcpy(any, row, 32);
+    bx_push(holder, any);
+    bx_add(holder, ear);
+    bx_done(holder, any);
+    memcpy(row, any, 32);
+}
+
 // Puts the row (an AnyElement, moved) below a title, in its place. title: a group, PD_MAX_GROUPS,
 // or -1 for none.
 static void pd_wrap(uint8_t *row, int title, int hidden, void **cx) {
@@ -312,6 +378,7 @@ static void pd_wrap(uint8_t *row, int title, int hidden, void **cx) {
             bx_icon(line, pd_now.folded[title] ? "ChevronSmallRight" : "ChevronSmallDown", rgba, 0, cx);
             bx_click(line, PD_CLICKED[title].id, PD_CLICKED[title].fn);
         }
+        if (pd_deploy) ms_listen_both(line, pd_heard, 0);
         bx_add(column, line);
     }
     if (hidden) {
@@ -335,7 +402,10 @@ static pd_sync_fn pd_orig_sync;
 static void pd_sync(void *workspace, void *view, uint64_t *section, uint8_t active, uint8_t changed, void *nav,
     void **cx) {
     static int rebuild;
-    if (cx) rd_start();
+    if (cx) {
+        rd_start();
+        pd_keep_workspace(cx);
+    }
     rebuild |= pd_take();
     uint64_t open = 0;
     if (workspace && cx && pd_b->fn[PD_OPEN].addr && pd_any_folded()) open = view_id(NATIVE_AT(pd_b, PD_OPEN), workspace, cx[0]);
@@ -372,6 +442,10 @@ static void pd_row_after(void *out, size_t index, const struct pd_slots *slots, 
         int title = pd_title(index - top), hidden = pd_hidden(index - top);
         if (title >= 0 || hidden) pd_wrap(out, title, hidden, cx);
     }
+    if (out && slots && slots->more <= 1 && pd_was_on) {
+        if (index + 1 == top) pd_listen(out, 1);
+        else if (pd_count && index == top + pd_count) pd_listen(out, 0);   // "dm-spacer"
+    }
     pd_last = NULL;
 }
 
@@ -380,6 +454,7 @@ typedef void *(*pd_row_fn)(void *out, void *workspace, void *view, size_t index,
 static pd_row_fn pd_orig_row;
 static __attribute__((used)) void *pd_row(void *out, void *workspace, void *view, size_t index, const struct pd_slots *slots,
     void *nav, void **cx) {
+    pd_count = 0;   // a row from the first DM on asks for the order
     void *r = CALL_OUT(pd_orig_row, out, workspace, view, index, slots, nav, cx);
     pd_row_after(out, index, slots, cx);
     return r;
@@ -487,6 +562,17 @@ static void pd_install(const struct native_build *b) {
         return;
     }
     rd_set_notify(NATIVE_AT(b, PD_NOTIFY));
+    static const int menu[] = {PD_PROPS, PD_WITH_ID, PD_WITH_ICON, PD_GROW, PD_DEPLOY, PD_IS_OVER};
+    int all = b->data[PD_WORKSPACE].addr != 0;
+    for (size_t i = 0; i < sizeof menu / sizeof *menu; i++) all &= b->fn[menu[i]].addr != 0;
+    if (all) {
+        pd_item_fns.props = (void *)NATIVE_AT(b, PD_PROPS);
+        pd_item_fns.with_id = (void *)NATIVE_AT(b, PD_WITH_ID);
+        pd_item_fns.with_icon = (void *)NATIVE_AT(b, PD_WITH_ICON);
+        pd_item_fns.grow = (void *)NATIVE_AT(b, PD_GROW);
+        ms_is_over = (int (*)(uint64_t, const void *))NATIVE_AT(b, PD_IS_OVER);
+        pd_deploy = (void *)NATIVE_AT(b, PD_DEPLOY);
+    }
 #if NATIVE_LINUX
     if (b->fn[PD_WAIT].addr) rd_set_wait(b, PD_WAIT);
 #endif

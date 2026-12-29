@@ -23,16 +23,17 @@ enum {
     ME_ROLE,
     ME_GROUP,
     ME_CHANNEL,
+    ME_DMS,                       // an empty spot in the DM list: the menu is all ours (pin_dms)
     ME_BUTTON,                    // not menus: a button on a message, and what runs when the mouse
     ME_HOVER,                     // rests on one (message_bar.h)
     ME_KINDS
 };
 static const char *const ME_KIND[ME_KINDS] = {"message", "picture", "emoji", "text", "user", "server", "role", "group",
-    "channel", "button", "hover"};
+    "channel", "dms", "button", "hover"};
 
 #define ME_MAX 224
 #define ME_SLOTS 224
-#define ME_BEFORE_REPORT 3
+#define ME_BEFORE_REPORT 3        // me_entry.top
 
 enum {
     ME_ALWAYS,
@@ -46,7 +47,8 @@ struct me_entry {
     int kind, slot, when;
     int needs_send;               // only where you may write
     int own_label;                // the label is the message's line in native-button-names.txt
-    int top;                      // 0 under "oncord", 1 in the menu itself, 2 there and below `by`
+    int top;                      // 0 under "oncord", 1 in the menu itself, 2 there and below `by`,
+                                  // 3 there in red, above Report or else Delete or Leave
     const char *group;
     const char *by;               // the id of Phoenix's row it goes below, or NULL (a server's menu)
     int picture;                  // a click opens a picture in Phoenix's viewer, where we have that
@@ -54,6 +56,7 @@ struct me_entry {
     int manage;                   // for a server whose menu has Phoenix's Server Settings (me_manage)
 };
 static int me_manage, me_custom;
+static int me_danger;             // is ME_COLOR_AT where it was? Without it an entry isn't red
 static struct me_entry me_list[ME_MAX];
 static size_t me_n;
 static char me_path[512];
@@ -350,8 +353,8 @@ static struct me_rc *me_rc_new(const char *plugin, const char *action, const cha
 #define ME_ITEM 0x220             // sizeof(MenuItem)
 #define ME_PROPS_AT 0x20          // MenuItem::Action: its props
 #define ME_PROPS_SIZE 0x1f0
-#define ME_COLOR_AT (ME_PROPS_AT + 0x1ee)
-#define ME_COLOR_DANGER 2
+#define ME_COLOR_AT 0x1ee         // in the props, u8: the colour of icon and label (message_menu_api's MMD_DANGER)
+#define ME_COLOR_DANGER 2         // red
 #define ME_ID_AT 0xc8             // an Action's id, a SmolStr: what MenuItem::with_id writes
 #define ME_CLICK_AT 0x10          // the Rc<dyn Fn> click handler (data, vtable); the word before it is 0
 #define ME_TAG_ACTION 2
@@ -436,7 +439,7 @@ static int me_menu_item(uint8_t *out, const struct me_item_fns *f, const struct 
     ((void **)(x + ME_CLICK_AT))[0] = rc;
     ((const void **)(x + ME_CLICK_AT))[1] = &ME_VTABLE;
     memcpy(x + ME_PROPS_AT, props, ME_PROPS_SIZE);
-    if (e->top == ME_BEFORE_REPORT) x[ME_COLOR_AT] = ME_COLOR_DANGER;
+    if (e->top == ME_BEFORE_REPORT && me_danger) x[ME_PROPS_AT + ME_COLOR_AT] = ME_COLOR_DANGER;
     CALL_OUT(f->with_id, y, x, e->id, strlen(e->id));
     if (e->icon != 0xffff) {
         CALL_OUT(f->with_icon, x, y, e->icon);
@@ -570,7 +573,7 @@ static int me_group_item(uint8_t *out, const struct me_item_fns *f, int kind, co
     return 1;
 }
 
-static size_t me_top_rows(struct me_vec *v, const struct me_item_fns *f, int kind, const char *gate, uint64_t a,
+__attribute__((unused)) static size_t me_top_rows(struct me_vec *v, const struct me_item_fns *f, int kind, const char *gate, uint64_t a,
     uint64_t b) {
     uint64_t id = me_id_of(kind, a, b);
     if (!me_count(kind, id, 1)) return 0;
@@ -596,7 +599,7 @@ static size_t me_top_rows(struct me_vec *v, const struct me_item_fns *f, int kin
 }
 
 // Call after Phoenix built a menu of `kind` (its rows in `v`). a, b: what clicks hand the plugin.
-static void me_add_menu_items(struct me_vec *v, const struct me_item_fns *f, int kind, const char *gate,
+__attribute__((unused)) static void me_add_menu_items(struct me_vec *v, const struct me_item_fns *f, int kind, const char *gate,
     uint64_t a, uint64_t b) {
     if (!v || !v->len || !native_on(gate)) return;
     uint64_t id = me_id_of(kind, a, b);

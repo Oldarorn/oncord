@@ -8,7 +8,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
-from parity_common import ME, P, dispatch, menu, shows, turn_on
+from parity_common import ME, P, dispatch, menu, native_click, shows, turn_on
 
 import account
 import menus
@@ -220,8 +220,40 @@ def test_fold():
     print("folding ok")
 
 
+def test_list_menu():
+    pd = P["PinDMs"]
+    turn_on("PinDMs")
+    pd.save_config("PinDMs", {"groups": "Work, Calm"})
+    ready(channels=[dm(A), dm(B)])
+    pd.groups_changed(None)
+    assert labels("dms") == ["New DM Group", "Fold All DM Groups", "Open All DM Groups"]
+
+    def offered():
+        return [a for a in ("new", "fold", "open") if ("PinDMs", a, "dms", menus.DM_LIST) in menus.menu_when_lines()]
+
+    assert offered() == ["new"], "no title shows yet"
+    assert menu("dms", "PinDMs", "new", 1).startswith("Made Group 1.")
+    assert native() == ["#0\t-\tWork", "#1\t-\tCalm", "#2\t-\tGroup 1"]
+    menu("user", "PinDMs", "add0", A)
+    menu("user", "PinDMs", "add2", B)
+    assert offered() == ["new", "fold"]
+    pd.on_command("fold Work")
+    assert offered() == ["new", "fold", "open"]
+    pd.on_command("fold ")
+    assert menu("dms", "PinDMs", "fold", 1) is None and offered() == ["new", "open"]
+    assert [line[0] for line in native()[:3]] == [">"] * 3
+    native_click("?PinDMs\topen\t1\t0\tdms\n")  # as the native part writes it
+    assert offered() == ["new", "fold"]
+    assert pd.config("PinDMs")["folded"] == [pd.OTHERS], "that title isn't a group's"
+    old = menus._menu[("dms", "PinDMs", "new")]["handler"]
+    pd.SETTINGS.set("groups", ",".join(f"g{i}" for i in range(pd.MAX_GROUPS)))
+    assert offered() == [] and "more than" in old()
+    print("the DM list's menu ok")
+
+
 if __name__ == "__main__":
     test_pin_dms()
     test_group_chats()
     test_new_group()
     test_fold()
+    test_list_menu()

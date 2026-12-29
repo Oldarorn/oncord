@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's PinDMs, GPL-3.0-or-later.
 """Puts DMs into named groups at the top of the DM list. docs/native-ipc.md has the format of native-pin-dms.txt. A
 person's menu only knows the person, and READY can leave out DMs, so pin-dms.json keeps their channels."""
 
@@ -10,9 +11,11 @@ import oncord_guilds
 import paths
 from files import write_atomic
 from oncord_api import (
+    DM_LIST,
     config,
     data_dir,
     define_settings,
+    dm_list_menu,
     group_menu,
     id_number,
     lacks,
@@ -28,10 +31,10 @@ NAME = "PinDMs"
 LABEL = "Pin DMs"
 DESCRIPTION = "Sorts DMs into groups with a title, at the top of the DM list"
 CATEGORY = "Chat"
-HOW = "Right-click a DM or group chat, then oncord"
+HOW = "Right-click a DM, a group chat or an empty spot in the DM list"
 RESTART_NEEDED = False
 NATIVE = True
-EVENTS = ("READY", "CHANNEL_CREATE")
+EVENTS = ("READY", "CHANNEL_CREATE", "CHANNEL_DELETE")
 
 DM = 1
 MAX_GROUPS = 8  # menu_entries.h draws at most ME_MAX of all plugins' entries together
@@ -133,6 +136,7 @@ def write():
         write_atomic(NATIVE_FILE, "".join(lines))
     except OSError:
         pass
+    menu_update("dms", DM_LIST)
 
 
 def on_command(args):
@@ -201,6 +205,45 @@ def new_name():
     return f"Group {n}"
 
 
+def make_group():
+    """Its name. There must be room for one more."""
+    name = new_name()
+    before = SETTINGS.store.groups.strip(" ,")
+    SETTINGS.set("groups", f"{before}, {name}" if before else name)
+    return name
+
+
+FULL = f"There can't be more than {MAX_GROUPS} groups."
+
+
+def new_group():
+    with lock:
+        if len(groups()) >= MAX_GROUPS:
+            return FULL
+        name = make_group()
+    return f"Made {name}. To fill it, right-click a DM or group chat, then oncord. You can rename it in the settings of Pin DMs."
+
+
+def on_list():
+    """{name of a group with DMs, so its title shows: is it folded?}"""
+    folded = config(NAME).get("folded") or []
+    me = on_screen()
+    used = {group for group, cid in members(me).values() if not lacks(cid, me)}
+    return {name: name in folded for name, _colour in groups() if name in used}
+
+
+def fold_all(fold):
+    def clicked():
+        with lock:
+            cfg = dict(config(NAME))
+            others = [OTHERS] * (OTHERS in (cfg.get("folded") or []))
+            cfg["folded"] = others + [name for name, _colour in groups() if fold]
+            save_config(NAME, cfg)
+            write()
+
+    return clicked
+
+
 def add_to_new(menu):
     def clicked(key, *_server):
         with lock:
@@ -208,10 +251,8 @@ def add_to_new(menu):
             if not cid:
                 return UNKNOWN[menu]
             if len(groups()) >= MAX_GROUPS:
-                return f"There can't be more than {MAX_GROUPS} groups."
-            name = new_name()
-            before = SETTINGS.store.groups.strip(" ,")
-            SETTINGS.set("groups", f"{before}, {name}" if before else name)
+                return FULL
+            name = make_group()
             put(key, cid, name)
         menu_update(menu, key)
         return f"Added to {name}. You can rename it in the settings of Pin DMs."
@@ -249,6 +290,12 @@ def make_entries():
             has_dm = None if chat else lambda uid: bool(channel_of("user", uid))
             entry(NAME, "new", "Add to New DM Group", add_to_new(menu), when=has_dm)
         entry(NAME, "remove", "Remove from DM Group", remove(menu), when=lambda key: group_of(key) is not None)
+
+
+def make_list_entries():
+    dm_list_menu(NAME, "new", "New DM Group", new_group, when=lambda _: len(groups()) < MAX_GROUPS)
+    dm_list_menu(NAME, "fold", "Fold All DM Groups", fold_all(True), when=lambda _: False in on_list().values())
+    dm_list_menu(NAME, "open", "Open All DM Groups", fold_all(False), when=lambda _: True in on_list().values())
 
 
 def show_entries():
@@ -325,6 +372,9 @@ def on_dispatch(event, data):
         with lock:
             new = learn([data])
         menu_update("user", *new)
+    # a DM came or went, and a title with it
+    if event in ("CHANNEL_CREATE", "CHANNEL_DELETE") and not data.get("guild_id"):
+        menu_update("dms", DM_LIST)
     return False
 
 
@@ -339,3 +389,4 @@ def on_account():
 
 load_seen()
 make_entries()
+make_list_entries()

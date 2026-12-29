@@ -23,6 +23,11 @@
 // PD_REGION  preload/native/regions.h hooks it. The hooks above get the workspace's Context; only
 //            this one's cx is the view's own.
 
+// PD_DEPLOY  (&workspace, title: &mut String, x: f32, y: f32, &mut Vec<MenuItem>, &app) on Windows, elsewhere
+//            (&workspace, title, vec, &app, x, y): opens a menu with these rows at that spot, and takes the title and
+//            the Vec. &workspace: a WeakEntity<Workspace>, 32 bytes: id, ref counts, TypeId. context_menu_api/native.addr.h has it as CM_RDEPLOY, and PD_PROPS to PD_GROW too. PD_IS_OVER:
+//            mouse.h's.
+
 // The rest is what in_app_notices/native.addr.h has. A Text's colour: preload/native/text_colour.h.
 
 enum {
@@ -32,8 +37,10 @@ enum {
     PD_THEME = PD_NFN,   // optional: the theme's colour for titles without one
     PD_OPEN,             // optional: JumpToTop's JT_CHANNEL, so an open chat stays when its group is folded
     PD_WAIT,             // Linux only: redraw.h's tick
+    // optional: the menu of an empty spot
+    PD_PROPS, PD_WITH_ID, PD_WITH_ICON, PD_GROW, PD_DEPLOY, PD_IS_OVER,
 };
-enum { PD_NDATA };
+enum { PD_NDATA, PD_WORKSPACE = PD_NDATA };   // optional: Workspace's TypeId, for the menu
 
 static const struct native_build PD_BUILDS[] = {
 #if NATIVE_LINUX
@@ -58,6 +65,15 @@ static const struct native_build PD_BUILDS[] = {
         [PD_THEME]          = {0x155a4600, 0x40,  0x8fc9f4295fcd0ee7},
         [PD_OPEN]           = {0x11d460d1, 0x40, 0xa606ede7a3daead3},
         [PD_WAIT]           = {0x189ef94a, 0x40,  0x7f5fe6232d446847},
+        [PD_PROPS]          = {0x1403dba6, 0x40,  0xa56e3d62f3087d4c},
+        [PD_WITH_ID]        = {0x11ac6b76, 0x40,  0x2cced85db0a2aab0},
+        [PD_WITH_ICON]      = {0x11d9f621, 0x40,  0xd99bb5672905e436},
+        [PD_GROW]           = {0x11da5fa0, 0x40,  0x931a92c5f0dc6fb6},
+        [PD_DEPLOY]         = {0xbafe4c2,  0x40,  0x6c6856b913ecb9c1},
+        [PD_IS_OVER]        = {0x166b1a90, 0x40, 0xd34c5ec2bf8393e8},
+     },
+     .data = {
+        [PD_WORKSPACE] = {0x176c370, 0x10, 0x2b38d0f8467c11e3},
      },
      .start = {
         [PD_ORDER] = START(0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x18, 0x48, 0x8d, 0x46, 0x28, 0x8b, 0xb7, 0xd8, 0x0b, 0x00, 0x00),   // push r14; push rbx; sub rsp, 0x18; lea rax, [rsi + 0x28]; mov esi, dword ptr [rdi + 0xbd8]
@@ -87,6 +103,15 @@ static const struct native_build PD_BUILDS[] = {
         [PD_THEME]          = {0x155a4940, 0x40,  0xcb6af36edca8fdf5},
         [PD_OPEN]           = {0x11d46411, 0x40, 0xbcd456e0c97f0263},
         [PD_WAIT]           = {0x189efe6a, 0x40,  0x8606e28c191b5e47},
+        [PD_PROPS]          = {0x1403dee6, 0x40,  0xa56e3d62f3087d4c},
+        [PD_WITH_ID]        = {0x11ac6eb6, 0x40,  0xd366bd0b65860ad5},
+        [PD_WITH_ICON]      = {0x11d9f961, 0x40,  0xad8c7765ed9604b3},
+        [PD_GROW]           = {0x11da62e0, 0x40,  0xc8d504238cdc901e},
+        [PD_DEPLOY]         = {0xbafe802,  0x40,  0x72370315116cf090},
+        [PD_IS_OVER]        = {0x166b1dd0, 0x40, 0xd34c5ec2bf8393e8},
+     },
+     .data = {
+        [PD_WORKSPACE] = {0x176c470, 0x10, 0x2b38d0f8467c11e3},
      },
      .start = {
         [PD_ORDER] = START(0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x18, 0x48, 0x8d, 0x46, 0x28, 0x8b, 0xb7, 0xd8, 0x0b, 0x00, 0x00),   // push r14; push rbx; sub rsp, 0x18; lea rax, [rsi + 0x28]; mov esi, dword ptr [rdi + 0xbd8]
@@ -116,6 +141,15 @@ static const struct native_build PD_BUILDS[] = {
         [PD_THEME]          = {0x155adf90, 0x40,  0x464b9174d9959dfc},
         [PD_WAIT]           = {0x189f94aa, 0x40,  0xad12dfb8e3576917},
         [PD_OPEN]           = {0x11d4c751, 0x40, 0x464c176bbd392877},
+        [PD_PROPS]          = {0x14047566, 0x40,  0xa56e3d62f3087d4c},
+        [PD_WITH_ID]        = {0x11acd1f6, 0x40,  0x628cfea22a362295},
+        [PD_WITH_ICON]      = {0x11da5ca1, 0x40,  0x3b430e663ebceb45},
+        [PD_GROW]           = {0x11dac620, 0x40,  0xa5efa7e08cdfbc4e},
+        [PD_DEPLOY]         = {0xbb007c2,  0x40,  0x21811d1314ba92a1},
+        [PD_IS_OVER]        = {0x166bb410, 0x40, 0xd34c5ec2bf8393e8},
+     },
+     .data = {
+        [PD_WORKSPACE] = {0x176cc70, 0x10, 0x2b38d0f8467c11e3},
      },
      .start = {
         [PD_ORDER] = START(0x41, 0x56, 0x53, 0x48, 0x83, 0xec, 0x18, 0x48, 0x8d, 0x46, 0x28, 0x8b, 0xb7, 0xd8, 0x0b, 0x00, 0x00),   // push r14; push rbx; sub rsp, 0x18; lea rax, [rsi + 0x28]; mov esi, dword ptr [rdi + 0xbd8]
@@ -145,6 +179,15 @@ static const struct native_build PD_BUILDS[] = {
         [PD_NOTIFY]         = {0xb929330,  0x40,  0x8e002300204e6eb8},
         [PD_THEME]          = {0xb6d8f80,  0x40,  0xefc8c75ac6525d97},
         [PD_OPEN]           = {0x89bd132, 0x40, 0xcffd14ca4c883515},
+        [PD_PROPS]          = {0xa0c6b23,  0x40,  0xcb070d5ef96b60a2},
+        [PD_WITH_ID]        = {0x8b5f315,  0x40,  0x135022859cb1a3dd},
+        [PD_WITH_ICON]      = {0x8d054f2,  0x40,  0x59706a9f3fbd602c},
+        [PD_GROW]           = {0x8a33990,  0x40,  0xb811647c8f8eb552},
+        [PD_DEPLOY]         = {0x136f4f6,  0x40,  0x26d204f86e08e042},
+        [PD_IS_OVER]        = {0xb92d100, 0x40, 0x87ed6db97624f657},
+     },
+     .data = {
+        [PD_WORKSPACE] = {0x141102a0, 0x10, 0x2b38d0f8467c11e3},
      },
      .start = {
         [PD_ORDER] = START(0x56, 0x57, 0x48, 0x83, 0xec, 0x48, 0x48, 0x8d, 0x42, 0x28, 0x8b, 0x91, 0xd8, 0x0b, 0x00, 0x00),   // push rsi; push rdi; sub rsp, 0x48; lea rax, [rdx + 0x28]; mov edx, dword ptr [rcx + 0xbd8]
@@ -172,6 +215,15 @@ static const struct native_build PD_BUILDS[] = {
         [PD_NOTIFY]         = {0xb929330,  0x40,  0x8e002300204e6eb8},
         [PD_THEME]          = {0xb6d8f80,  0x40,  0xefc8c75ac6525d97},
         [PD_OPEN]           = {0x89bd132, 0x40, 0x671bd5bb4c7d3f5e},
+        [PD_PROPS]          = {0xa0c6b23,  0x40,  0xcb070d5ef96b60a2},
+        [PD_WITH_ID]        = {0x8b5f315,  0x40,  0x5653e879488cb3ea},
+        [PD_WITH_ICON]      = {0x8d054f2,  0x40,  0x59706a9f3fbd602c},
+        [PD_GROW]           = {0x8a33990,  0x40,  0xd77e9a5b644fecd9},
+        [PD_DEPLOY]         = {0x136f4f6,  0x40,  0x26d204f86e08e042},
+        [PD_IS_OVER]        = {0xb92d100, 0x40, 0x87ed6db97624f657},
+     },
+     .data = {
+        [PD_WORKSPACE] = {0x141152b0, 0x10, 0x2b38d0f8467c11e3},
      },
      .start = {
         [PD_ORDER] = START(0x56, 0x57, 0x48, 0x83, 0xec, 0x48, 0x48, 0x8d, 0x42, 0x28, 0x8b, 0x91, 0xd8, 0x0b, 0x00, 0x00),   // push rsi; push rdi; sub rsp, 0x48; lea rax, [rdx + 0x28]; mov edx, dword ptr [rcx + 0xbd8]
@@ -200,6 +252,15 @@ static const struct native_build PD_BUILDS[] = {
         [PD_NOTIFY]         = {0x10a9e8e0c, 0x40,  0x52321b65838ca427},
         [PD_THEME]          = {0x10a182034, 0x40,  0xb2ee76f4536da967},
         [PD_OPEN]           = {0x106f96b48, 0x40, 0x91b4cd1cb05d5e3f},
+        [PD_PROPS]          = {0x10921bcb4, 0x40,  0xab557b54df9b3244},
+        [PD_WITH_ID]        = {0x107097a74, 0x40,  0x63f1aa9e832e0782},
+        [PD_WITH_ICON]      = {0x1071ff8b4, 0x40,  0x93de941a96164d92},
+        [PD_GROW]           = {0x107202248, 0x30,  0xae255ae524e0fdb1},
+        [PD_DEPLOY]         = {0x100e24670, 0x40,  0xea18353cc74faa74},
+        [PD_IS_OVER]        = {0x10a9edc3c, 0x40, 0x209a5d65c397bf9a},
+     },
+     .data = {
+        [PD_WORKSPACE] = {0x1109ef498, 0x10, 0x2b38d0f8467c11e3},
      },
      .start = {
         [PD_ORDER] = START(A64(0xd100c3ff), A64(0xa9014ff4), A64(0xa9027bfd), A64(0x910083fd)),   // sub sp, sp, #0x30; stp x20, x19, [sp, #0x10]; stp x29, x30, [sp, #0x20]; add x29, sp, #0x20
@@ -227,6 +288,15 @@ static const struct native_build PD_BUILDS[] = {
         [PD_NOTIFY]         = {0x10a9e8e0c, 0x40,  0x52321b65838ca427},
         [PD_THEME]          = {0x10a182034, 0x40,  0xffabe069c4edc3b7},
         [PD_OPEN]           = {0x106f96b48, 0x40, 0x91b4cd1cb05d5e3f},
+        [PD_PROPS]          = {0x10921bcb4, 0x40,  0xab557b54df9b3244},
+        [PD_WITH_ID]        = {0x107097a74, 0x40,  0x229d5758919f7091},
+        [PD_WITH_ICON]      = {0x1071ff8b4, 0x40,  0x93de941a96164d92},
+        [PD_GROW]           = {0x107202248, 0x30,  0xdbcc824015d13bc2},
+        [PD_DEPLOY]         = {0x100e24670, 0x40,  0xea18353cc74faa74},
+        [PD_IS_OVER]        = {0x10a9edc3c, 0x40, 0x209a5d65c397bf9a},
+     },
+     .data = {
+        [PD_WORKSPACE] = {0x1109f00a8, 0x10, 0x2b38d0f8467c11e3},
      },
      .start = {
         [PD_ORDER] = START(A64(0xd100c3ff), A64(0xa9014ff4), A64(0xa9027bfd), A64(0x910083fd)),   // sub sp, sp, #0x30; stp x20, x19, [sp, #0x10]; stp x29, x30, [sp, #0x20]; add x29, sp, #0x20

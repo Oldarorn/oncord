@@ -206,7 +206,7 @@ class Discord:
         self.asked.append((method, path, body))
         return self.upload if path.endswith("/attachments") else self.message
 
-    def store(self, url, data):
+    def store(self, url, data, _headers):
         if self.broken:
             raise OSError("no network")
         self.put.append((url, data))

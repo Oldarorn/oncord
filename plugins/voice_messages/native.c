@@ -17,13 +17,13 @@
 // plugin.py has the file.
 
 #include "../../preload/native/dialog.h"
-#include "../../preload/native/menu_entries.h"
+#include "../../preload/native/plus_menu.h"
 #include "../../preload/native/sound.h"
 #include "native.addr.h"
 
 #define VM "VoiceMessages"
 #define VM_LONGEST (10 * 60 * 50)   // frames: 10 minutes
-#define VM_FILE_LONGEST (2 * VM_LONGEST)   // of a file. Still below 10 MB, which everyone may upload
+#define VM_FILE_LONGEST (2 * VM_LONGEST)   // of a file. Below 10 MB; everyone may upload 20
 #define VM_SHORTEST 10
 #define VM_PACKET 1500              // bytes an encoded frame may take
 #define VM_AUDIO 2049               // OPUS_APPLICATION_AUDIO
@@ -34,7 +34,6 @@
 #define VM_BAR 4.0f
 #define VM_BAR_GAP 2.0f
 #define VM_WAVE_H 48.0f
-#define VM_PANE_CHANNEL 0x8         // ChatPaneView: its channel's id, if the u32 at 0 is 1
 #define VM_STORE 0x20               // where the App's own data has what VM_MAY takes
 #define VM_RED 0xf23f43ff
 #define VM_BLUE 0x5865f2ff
@@ -515,36 +514,15 @@ static void vm_list(struct ov_vec *v, void *window, void **cx) {
     if (dl_show(v, vm_box(style), style, vm_clicked)) vm_close();   // never recording without a window
 }
 
-static struct me_item_fns vm_fns;
-static struct {
-    const uint8_t *pane;      // the chat pane whose menu is being made, else NULL
-    void **cx;
-} vm_plus;
-
-typedef void *(*vm_plus_fn)(void *out, const uint8_t *pane, void **cx);
-typedef void *(*vm_rows_fn)(struct me_vec *rows);
-static vm_plus_fn vm_orig_plus;
-static vm_rows_fn vm_orig_rows;
-
-static void vm_entry_clicked(struct me_click *d, void *menu, void *window, void **cx) {
-    (void)menu;
-    (void)window;
-    (void)cx;
-    if (!native_on(VM) || vm_open) return;
-    vm_channel = d->a;
+static void vm_entry_clicked(uint64_t channel, uint64_t file) {
+    if (vm_open) return;
+    vm_channel = channel;
     vm_why = NULL, vm_sending = 0, vm_picking = 0, vm_picked[0] = 0;
     vm_open = 1;
     LOG(VM ": its window opened\n");
-    if (d->b) vm_pick(), vm_start_beat();
+    if (file) vm_pick(), vm_start_beat();
     dl_own_window(1);
 }
-
-static const struct {
-    void *drop;
-    size_t size, align;
-    void *call_once, *call_mut, *call;
-} VM_VTABLE = {NULL, sizeof(struct me_click), _Alignof(struct me_click), (void *)vm_entry_clicked, (void *)vm_entry_clicked,
-    (void *)vm_entry_clicked};
 
 // Phoenix asks itself the same for its own recorder: a DM, or the permission.
 static int vm_may(uint64_t channel, void **cx) {
@@ -552,72 +530,29 @@ static int vm_may(uint64_t channel, void **cx) {
     return data && (((uintptr_t (*)(void *, uint64_t))NATIVE_AT(vm_b, VM_MAY))(data + VM_STORE, channel) & 0xff);
 }
 
-static void *vm_rows(struct me_vec *rows) {
-    const uint8_t *pane = vm_plus.pane;
-    vm_plus.pane = NULL;
-    uint64_t channel = 0;
-    if (pane && *(const uint32_t *)pane == 1) memcpy(&channel, pane + VM_PANE_CHANNEL, sizeof channel);
-    if (channel && rows->len && native_on(VM) && dl_can_draw() && vm_may(channel, vm_plus.cx)) {
-        // where Discord has switched its own recorder on, ours is below it and only for files
-        static struct me_entry both[2] = {
-            {.plugin = VM, .action = "open", .label = "Send Voice Message", .id = "oncord-voice-message", .icon_name = "Microphone", .icon = 0xffff},
-            {.plugin = VM, .action = "open", .label = "Send Sound File", .id = "oncord-sound-file", .icon_name = "Music", .icon = 0xffff},
-        };
-        size_t below = me_has(rows, "record-voice-message"), before = rows->len;
-        struct me_entry *e = &both[below != 0];
-        buf item;
-        if (e->icon == 0xffff && icon_list() && icon_list()[0]) e->icon = icon_named(e->icon_name, 0xffff);
-        if (me_menu_item(item, &vm_fns, e, VM, channel, below != 0)) {
-            ((const void **)(item + ME_CLICK_AT))[1] = &VM_VTABLE;
-            me_push(rows, item, ME_ITEM, vm_fns.grow);
-            if (below) me_move(rows, before, below, ME_ITEM);
-        }
-    }
-    return vm_orig_rows(rows);
+static int vm_row(struct plus_row *row, const struct me_vec *rows, uint64_t channel, void **cx) {
+    // where Discord has switched its own recorder on, ours is below it and only for files
+    static struct me_entry both[2] = {
+        {.plugin = VM, .action = "open", .label = "Send Voice Message", .id = "oncord-voice-message", .icon_name = "Microphone", .icon = 0xffff},
+        {.plugin = VM, .action = "open", .label = "Send Sound File", .id = "oncord-sound-file", .icon_name = "Music", .icon = 0xffff},
+    };
+    if (!dl_can_draw() || !vm_may(channel, cx)) return 0;
+    row->place = me_has(rows, "record-voice-message");
+    row->what = row->place != 0;
+    row->entry = &both[row->what];
+    return 1;
 }
-
-static void *vm_plus_hook(void *out, const uint8_t *pane, void **cx) {
-    vm_plus.pane = pane, vm_plus.cx = cx;
-    void *r = CALL_OUT(vm_orig_plus, out, pane, cx);
-    vm_plus.pane = NULL;
-    return r;
-}
-
-#if NATIVE_MAC
-// arm64: the menu gets `out` in x8; the thunk makes it the first argument
-__asm__(
-    ".text\n"
-    ".p2align 2\n"
-    ".private_extern _oncord_vm_plus_thunk\n"
-    "_oncord_vm_plus_thunk:\n"
-    "    mov x2, x1\n"
-    "    mov x1, x0\n"
-    "    mov x0, x8\n"
-    "    b _oncord_vm_plus\n");
-void oncord_vm_plus_thunk(void);
-__attribute__((used, visibility("hidden"))) void *oncord_vm_plus(void *out, const uint8_t *pane, void **cx) {
-    return vm_plus_hook(out, pane, cx);
-}
-#define VM_PLUS_DETOUR ((void *)oncord_vm_plus_thunk)
-#else
-#define VM_PLUS_DETOUR ((void *)vm_plus_hook)
-#endif
 
 static void vm_install(const struct native_build *b) {
     vm_b = b;
     vm_table = cr_table("native-voice-message.txt");
-    vm_fns.props = (void *)NATIVE_AT(b, VM_PROPS);
-    vm_fns.with_id = (void *)NATIVE_AT(b, VM_WITH_ID);
-    vm_fns.with_icon = (void *)NATIVE_AT(b, VM_WITH_ICON);
-    vm_fns.grow = (void *)NATIVE_AT(b, VM_GROW);
     if (dl_add(b, VM) || ov_on_list(b, DL_OVERLAYS, vm_list) || cp_install(b, vm_event)) {
         fprintf(stderr, "[oncord] " VM ": no window, off\n");
         return;
     }
     rd_on_tick(vm_tick);
-    vm_orig_plus = (vm_plus_fn)native_hook(b, VM_PLUS, VM_PLUS_DETOUR);
-    vm_orig_rows = vm_orig_plus ? (vm_rows_fn)native_hook(b, VM_ROWS, (void *)vm_rows) : NULL;
-    if (!vm_orig_rows) fprintf(stderr, "[oncord] " VM ": couldn't hook the menu of the chat bar's +, off\n");
+    struct plus_at menu = {VM_PLUS, VM_ROWS, VM_PROPS, VM_WITH_ID, VM_WITH_ICON, VM_GROW};
+    if (plus_add(b, menu, VM, vm_row, vm_entry_clicked)) fprintf(stderr, "[oncord] " VM ": couldn't hook the menu of the chat bar's +, off\n");
     else LOG(VM ": an entry in the menu of the chat bar's +\n");
 }
 

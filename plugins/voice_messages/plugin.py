@@ -21,7 +21,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.request
 import wave
 import zlib
 from pathlib import Path
@@ -31,6 +30,7 @@ import file_picker
 from discord_data import new_id
 from logs import log, what
 from oncord_api import api, my_id, user_action
+from plugin_tools import put
 
 NAME = "VoiceMessages"
 DESCRIPTION = "Records a voice message, or sends a sound file like an mp3 as one"
@@ -51,7 +51,7 @@ NO_ANSWER = "No answer from Discord. Look in the channel before you send it agai
 
 ENDINGS = (".mp3", ".wav", ".ogg", ".opus", ".flac", ".m4a")
 LONGEST = 20 * 60  # seconds: at the encoder's rate that stays below 10 MB
-UPLOAD = 10 * 1000 * 1000  # bytes everyone may send
+UPLOAD = 20 * 1024 * 1024  # bytes everyone may send
 OPUS_FILE = 64 * 1024 * 1024  # bytes
 DECODE_TIME = 60  # seconds
 TOO_LONG = "That file is longer than 20 minutes, the most that fits in a voice message"
@@ -490,13 +490,6 @@ def ogg(packets, end, channels=1, skip=PRE_SKIP):
     return b"".join(out)
 
 
-def put(url, data):
-    """To Discord's storage service, without the login. Returns the status."""
-    r = urllib.request.Request(url, data=data, method="PUT", headers={"content-type": "audio/ogg"})
-    with urllib.request.urlopen(r, timeout=60) as answered:
-        return answered.status
-
-
 def refused(status, data, what):
     if status == 0:
         return Failed(NO_ANSWER)
@@ -519,7 +512,7 @@ def deliver(channel_id, sound, seconds, bars):
             raise Failed("The upload failed. Try again") from None
         raise refused(status, data, "the upload") from None
     try:
-        put(url, sound)
+        put(url, sound, {"content-type": "audio/ogg"})
     except OSError as error:
         raise Failed("The upload failed. Try again") from error
     attachment = {

@@ -14,13 +14,7 @@ PHX_NAMES=(discord-phoenix DiscordDevelopm)
 # program is still being downloaded.
 CONFIG=$HOME/.config
 PHX= PHX_BIN= KEY=
-builds() {
-    local list
-    list=$(compgen -G "$CONFIG/$1/phoenix-*" || true)
-    # a folder the system won't show (macOS): Discord's own phoenix/boot-state names the build that booted
-    [ -n "$list" ] || list=$(phoenix_boot "$CONFIG/$1")
-    [ -z "$list" ] || printf '%s\n' "$list" | sort -rV | sed "s|^|$2 |"
-}
+builds() { printf '%s\n' "$CONFIG/$1"/phoenix-* | sort -rV | sed "s|^|$2 |"; }
 while read -r key dir; do
     for b in discord-phoenix DiscordDevelopment; do
         if [[ -n $dir && -x $dir/bin/$b ]]; then KEY=$key PHX=$dir PHX_BIN=$dir/bin/$b; break 2; fi
@@ -149,6 +143,11 @@ if [[ -f $ONCORD_DIR/preload/Makefile ]] && command -v make >/dev/null; then
     make -s -C "$ONCORD_DIR/preload" || true
 fi
 [[ -f $PRELOAD ]] || without_oncord "$PRELOAD is missing" "$@"
+# LD_PRELOAD is a list: a space or a colon in a path would split it, and $LIB means something
+case $PRELOAD in *[\ :\$]*)
+    ln -sfn "$PRELOAD" "$DATA/preload.so"
+    PRELOAD=$DATA/preload.so ;;
+esac
 
 [[ -n ${ONCORD_PHOENIX:-} || $KEY == development ]] || move_shortcuts "$KEY"
 restart_stale_proxy
@@ -206,6 +205,8 @@ hand_over() {
     if kill -0 $new 2>/dev/null; then   # the first one was quitting: start again, with the native part
         kill $new
         wait_while kill -0 $new 2>/dev/null
+        restart_stale_proxy   # an older one could stay while Discord was open
+        start_proxy "$0" || without_oncord "See $DATA/proxy.log" "$@"
     elif tail -n 5 "$DATA/phoenix.log" | grep -q "didn't take this launch"; then
         tell "Discord is open but doesn't answer. End it in your system monitor (process ${pids% }), then open oncord."
         exit 1

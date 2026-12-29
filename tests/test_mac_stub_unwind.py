@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 if not shutil.which("clang") or not shutil.which("llvm-dwarfdump"):
-    print("mac stub unwind: no clang / llvm-dwarfdump, skipped")
+    print("SKIPPED: no clang or llvm-dwarfdump")
     sys.exit(0)
 
 

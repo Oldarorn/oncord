@@ -71,8 +71,9 @@ def test_installer_window():
     assert not answers and states[-1]["latest"] == "1.2.3"
 
     e = OSError("x")
-    e.winerror = 4551
-    assert oi.blocked_by_windows(e) and not oi.blocked_by_windows(OSError("x"))
+    for e.winerror in (4551, 4556, 4581):
+        assert oi.blocked_by_windows(e)
+    assert not oi.blocked_by_windows(OSError("x"))
     print("installer window tests passed")
 
 

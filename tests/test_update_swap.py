@@ -119,6 +119,7 @@ import updater
 from pathlib import Path
 updater.ROOT = updater.BUNDLE = Path(sys.argv[2])
 updater.install_kind = lambda: "linux"
+updater._get = lambda url, timeout=0: updater.urllib.request.urlopen(url)  # the files are on this PC
 site, stop = Path(sys.argv[3]), int(sys.argv[4])
 version = sys.argv[5]
 updater.latest_release = lambda: (version, {f.name: f.as_uri() for f in site.iterdir()})

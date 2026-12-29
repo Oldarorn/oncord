@@ -84,6 +84,7 @@ static const struct build BUILDS[] = {
         [PAGE_SCROLL]    = {0x97d0d,   0x40,  0xbdfc6328f8792a48},   // as on Linux
         [PAINT_QUAD]     = {0xb950690,  0x40,  0x451617e50cd84063},
         [REGION_RENDER]  = {0x8d9a74b, 0x97f, 0x59e99e190bb418cc},   // whole, for the offset in it
+        [NODE_STYLE]     = {0x7947d3f, 0x7d, 0x3ae37d0a47d64b44},   // whole, as chat_rows.h's
     }, 0x17522b50, 0x20565890, 0x3e8, 0x1d20 - 0xc10, 0x170dbe50, 0x1d58 - 0xc10, 0x171e0588,
        0x147a0be8, 752, 0x3c910ae453de414f,   // QuickCSS: the colour tokens' names
        0x205627e8},   // and the built-in themes: what the only `n * 0xc28` lookups index
@@ -168,6 +169,8 @@ static const struct build BUILDS[] = {
         [PAGE_SCROLL]    = {0x97d0d,   0x40,  0xbdfc6328f8792a48},   // as on Linux
         [PAINT_QUAD]     = {0xb950690,  0x40,  0x451617e50cd84063},
         [REGION_RENDER]  = {0x8d9a74b, 0x97f, 0x555e2fc8352f98bf},   // whole, for the offset in it
+        [NODE_STYLE]     = {0x7947d3f, 0x7d, 0xd9200f3f07180cbc},   // whole, as chat_rows.h's
+        [PAINT_IMAGE]    = {0xb958840,  0x40,  0x2f91ef730cd57edf},
     }, 0x17527b60, 0x2056b6e0, 0x3e8, 0x1d20 - 0xc10, 0x170e0e60, 0x1d58 - 0xc10, 0x171e5598,
        0x147a5bf8, 752, 0x3c910ae453de414f,   // QuickCSS: the colour tokens' names
        0x20568638},
@@ -178,6 +181,11 @@ static const struct build BUILDS[] = {
 #define WINDOW_SIZE 0x3c20
 static const uint8_t PAINT_QUAD_START[19] = {  // push r15, r14, r13, r12, rsi, rdi, rbp, rbx; sub rsp, 0x398
     0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xec, 0x98, 0x03, 0x00, 0x00,
+};
+// PAINT_IMAGE's first bytes (native/paint_image.h)
+#define HAVE_PAINT_IMAGE_START
+static const uint8_t PAINT_IMAGE_START[19] = {  // push rbp, r15, r14, r13, r12, rsi, rdi, rbx; sub rsp, 0x468
+    0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0x68, 0x04, 0x00, 0x00,
 };
 // REGION_RENDER's first bytes (native/regions.h)
 #define HAVE_REGION_RENDER_START

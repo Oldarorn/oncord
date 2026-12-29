@@ -7,10 +7,15 @@
 #include <windows.h>
 #include <shellapi.h>
 
+// In front of the other windows: nothing of Discord is open yet
+static void box(const wchar_t *msg) {
+    MessageBoxW(NULL, msg, L"oncord", MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
+}
+
 static void fail(const wchar_t *what) {
     wchar_t msg[512];
     wsprintfW(msg, L"oncord: %s (error %lu)\n\nDiscord opens without oncord for now.", what, GetLastError());
-    MessageBoxW(NULL, msg, L"oncord", MB_ICONERROR);
+    box(msg);
     ExitProcess(1);   // oncord.exe waits for this
 }
 
@@ -49,7 +54,7 @@ void start(void) {
     int argc;
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv || argc < 3) {
-        MessageBoxW(NULL, L"usage: oncord-inject.exe oncord.dll Discord.exe [arguments]", L"oncord", MB_ICONERROR);
+        box(L"usage: oncord-inject.exe oncord.dll Discord.exe [arguments]");
         ExitProcess(2);
     }
     static wchar_t cmd[CMD_MAX], dir[MAX_PATH];

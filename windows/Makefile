@@ -60,8 +60,10 @@ NATIVE = ../preload/oncord_native.c native_libc.c
 $(DLL): oncord_win.c $(if $(TEST_HOOKS),test_hooks.h) $(NATIVE) native_libc.h native_builds.h native_prints.h native_prints_canary.h native_win.h $(wildcard ../preload/core/* ../preload/ui/* ../preload/native/* ../plugins/*/native.*) $(IMPLIBS)
 	$(CC) $(CFLAGS) $(TEST_DEF) $(DLLFLAGS) -o $@ oncord_win.c $(NATIVE) $(LIBS_DLL)
 
+# Without the time in it, the same source gives the same file: an antivirus maker that has cleared it once knows the
+# one in the next release too.
 $(INJECT): inject.c $(IMPLIBS)
-	$(CC) $(CFLAGS) $(EXEFLAGS) -o $@ $< $(LIBS_EXE)
+	$(CC) $(CFLAGS) $(EXEFLAGS) -Wl,--no-insert-timestamp -o $@ $< $(LIBS_EXE)
 
 # ARM64 import libraries from Wine's x86-64 ones, minus Wine's runtime helpers (__chkstk...): real
 # Windows DLLs don't export them, so a link must fail here as it does in CI

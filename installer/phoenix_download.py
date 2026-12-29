@@ -32,6 +32,10 @@ OLD_DISCORD = (
     "This Discord can't download Phoenix yet. Open it once so it updates itself, then press Refresh. "
     "If that doesn't help, install Discord again from discord.com."
 )
+FOLDER_GONE = (
+    "Discord says it already has {0}, but there is no folder {1}. An antivirus or a cleaner may have removed it. "
+    "Uninstall Discord, install it again from discord.com, open it once, then press Refresh."
+)
 LINUX_PACKAGE = (
     "This Discord package comes without Discord's downloader, so it can't get Phoenix. "
     "Install the .deb or .tar.gz from discord.com, then press Refresh."
@@ -286,6 +290,10 @@ def download(log, step, cancelled):
             process.kill()
             process.wait()
     folder = output[-1] if output else ""
-    if code == 0 and re.fullmatch(r"phoenix-[\d.]+", folder) and (root / folder).is_dir():
+    named = bool(re.fullmatch(r"phoenix-[\d.]+", folder))
+    if code == 0 and named and (root / folder).is_dir():
         return folder
+    log(f"  exit code {code}")
+    if named and not (root / folder).is_dir():
+        raise RuntimeError(FOLDER_GONE.format(folder, root / folder))
     raise RuntimeError(_in_words(output))

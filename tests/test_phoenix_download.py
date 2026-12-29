@@ -33,6 +33,7 @@ old) echo "error: Found argument '--distribution' which wasn't expected, or isn'
 full) half; echo "Installation failed: No space left on device (os error 28)"; exit 1 ;;
 half) half; echo "Downloading update 1 of 1... - downloaded 40%, installed 0%"; exit 0 ;;
 app) echo "Starting..."; echo app-1.0.174 ;;
+gone) echo "Installing updates..."; echo "Starting..."; echo phoenix-2.0.5 ;;
 slow) half; echo "Downloading update 1 of 1... - downloaded 3%, installed 0%"; exec sleep 60 ;;
 esac
 """
@@ -84,6 +85,7 @@ def test_failures():
         ("full", "disk is full"),
         ("half", "downloaded 40%"),
         ("app", "app-1.0.174"),
+        ("gone", "already has phoenix-2.0.5"),
     ):
         _home, root = setup(say)
         got, _steps = attempt()

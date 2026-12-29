@@ -23,6 +23,8 @@ from pathlib import Path
 if not getattr(sys, "frozen", False):
     sys.path.append(str(Path(__file__).resolve().parent.parent / "core"))
 import discord_installs
+import install_folder
+import launcher
 import phoenix_download
 import updater
 
@@ -103,8 +105,9 @@ def why_offline(error):
 
 
 def blocked_by_windows(error):
-    """4551 is Smart App Control or a company's rule, 1260 a group policy."""
-    return getattr(error, "winerror", None) in (4551, 1260)
+    """1260 is a group policy, the others Smart App Control or a company's rule: 4556 to 4559 and 4580 to 4582 say what
+    Microsoft's servers think of the file, as "malicious" (4556)."""
+    return getattr(error, "winerror", None) in (1260, 4551, *range(4556, 4560), *range(4580, 4583))
 
 
 BLOCKED = (
@@ -133,9 +136,56 @@ class Backend:
             self.data = local / "oncord"
         else:
             self.data = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") / "oncord"
-        self.dest = self.data / "app"
+        self.wanted = None  # a folder the user chose, until oncord is in it
         self.bin = Path(os.environ.get("XDG_BIN_HOME") or home / ".local/bin")
         self.cancelled = threading.Event()
+        self.newest = ""  # the newest normal version: "" isn't looked up yet, None can't be found out
+
+    @property
+    def dest(self):
+        if WINDOWS or MAC:
+            return self.data / "app"
+        return self.wanted or install_folder.current()
+
+    def choose(self, folder):
+        """For the next install. Refused if oncord can't go there."""
+        wanted = install_folder.choose(folder)
+        self.wanted = wanted if wanted != install_folder.current() or install_folder.missing() else None
+
+    def _check_folder(self):
+        """Again right before an install: a disk can be gone since."""
+        if WINDOWS or MAC or self.from_source(self.root()):
+            return
+        self._finish_move()
+        install_folder.ready(install_folder.current())
+        gone = None if self.wanted else install_folder.missing()
+        if gone:
+            raise install_folder.Refused(gone)
+        if not install_folder.is_default(self.dest):
+            install_folder.check(self.dest)
+            self.look_up()
+            if self._too_old():
+                raise install_folder.Refused(f"{install_folder.NOT_YET} Nothing was changed.")
+
+    def look_up(self):
+        try:
+            self.newest = None if os.environ.get("ONCORD_INSTALLER_SOURCE") else self.latest_release()
+        except Exception:  # the download says why
+            self.newest = None
+
+    def _too_old(self):
+        """Does the newest normal version only work in the default folder?"""
+        return bool(self.newest) and updater.newer(updater.FIRST_IN_FOLDER, self.newest)
+
+    def _finish_move(self):
+        """One that was cut short."""
+        if WINDOWS or MAC or not install_folder.moving():
+            return
+        with updater._update_lock():
+            try:
+                install_folder.finish(self.log)
+            except install_folder.Refused as e:  # both copies stay
+                self.log(str(e))
 
     def discord(self):
         """The normal one if it has Phoenix, else Discord PTB, else None."""
@@ -235,6 +285,22 @@ class Backend:
             "version": self.version(root) if root else None,
             "injected": self.injected(),
             "source": self.from_source(root),
+            **self._folder_state(root),
+        }
+
+    def _folder_state(self, root):
+        """folder: None if there is no choice. from: where oncord is, if that's another folder."""
+        if WINDOWS or MAC or self.from_source(root):
+            return {"folder": None, "default": True, "from": None, "missing": None, "unlisted": False, "choice": False}
+        now = install_folder.current()
+        moves = self.wanted and not install_folder.same(self.wanted, now) and root
+        return {
+            "folder": self.dest,
+            "default": install_folder.is_default(self.dest),
+            "from": root if moves else None,
+            "missing": None if self.wanted else install_folder.missing(),
+            "unlisted": not self.wanted and install_folder.unlisted(now),
+            "choice": self.newest != "" and not self._too_old(),
         }
 
     def open_discord(self):
@@ -393,6 +459,7 @@ class Backend:
 
     def get_phoenix(self, force=False, downloaded=lambda: None):
         """downloaded() runs before oncord is installed: from there on it can't be cancelled."""
+        self._check_folder()
         self.cancelled.clear()
         self.step("Closing Discord")
         phoenix_download.close(force)
@@ -408,15 +475,16 @@ class Backend:
             ) from e
 
     def install(self):
-        self.close_discord()
+        self._check_folder()
+        if WINDOWS or MAC or install_folder.is_default(self.dest):  # else once the release is known to work there
+            self.close_discord()
         if not self.phoenix():
             self.log(
                 "note: no Discord Phoenix found yet. oncord installs anyway; open Discord once so it downloads Phoenix."
             )
         root = self.root()
-        if not self.from_source(root):
-            self.leave_betas()
         if WINDOWS:
+            self.leave_betas()
             return self._install_windows()
         if self.from_source(root):
             self.log(
@@ -450,11 +518,16 @@ class Backend:
 
     def _install_posix(self):
         """The new version is set up beside the one that is there, then the two change places in one step."""
+        dest, before = self.dest, None if MAC else install_folder.current()
+        chosen = not MAC and not install_folder.is_default(dest)
         work = self._beside("oncord-update")
         new = work / "oncord"
         with updater._update_lock() as lock:  # not while oncord is updating itself
-            self._put_back()
-            shutil.rmtree(work, ignore_errors=True)
+            if not chosen:
+                self._put_back()
+            install_folder.clear(dest)
+            if before:
+                install_folder.begin(before, dest)
             work.mkdir()
             try:
                 archive = self.fetch(updater.asset_names("macos" if MAC else "linux"), work)
@@ -463,30 +536,67 @@ class Backend:
                 updater._unpack(archive, work)
                 if not (new / "VERSION").exists():
                     raise RuntimeError(f"{archive.name} doesn't look like an oncord release")
+                if chosen:
+                    if not (new / "core/install_folder.py").exists():
+                        raise install_folder.Refused(f"{install_folder.NOT_YET} Nothing was changed.")
+                    self.close_discord()
+                    install_folder.relist(dest)
                 self.log("setting up (install.sh)")
                 self.step("Setting up")
-                self.run(["bash", new / "install.sh", "--prepare", self.dest], cwd=new, pass_fds=[lock.fileno()])
+                self.run(["bash", new / "install.sh", "--prepare", dest], cwd=new, pass_fds=[lock.fileno()])
+                if before and not (new / install_folder.LIST).exists():
+                    install_folder.carry(dest, new)
+                self.leave_betas()
                 os.sync()  # a power cut must not leave the new names with empty files
-                self._swap(new, work / "old")
+                self._swap(dest, new, work / "old", before)
+            except Exception:
+                if before and not install_folder.same(before, dest):  # else it's of a move before this
+                    install_folder.end()
+                raise
             finally:
-                shutil.rmtree(work, ignore_errors=True)
-        return self.dest
+                install_folder.clear(dest)
+            if before:
+                self._moved(before, dest)
+        return dest
 
-    def _swap(self, new, spare):
-        first = not self.dest.exists()
+    def _swap(self, dest, new, spare, before):
+        first = not dest.exists() or not any(dest.iterdir())
         if first:
-            new.rename(self.dest)
+            new.rename(dest)
         else:
-            updater.swap(self.dest, new, spare)
+            updater.swap(dest, new, spare)
         try:
-            self.run(["bash", self.dest / "install.sh", "--update", "--prepared"], cwd=self.dest)
+            if before:
+                install_folder.record(dest)
+            self.run(["bash", dest / "install.sh", "--update", "--prepared"], cwd=dest)
         except BaseException:
             if first:
-                shutil.rmtree(self.dest, ignore_errors=True)
+                shutil.rmtree(dest, ignore_errors=True)
             else:
-                updater.swap(self.dest, new, spare)
+                updater.swap(dest, new, spare)
                 self.log("put the oncord you had back")
+            if before:
+                self._stay(before, dest)
             raise
+
+    def _stay(self, before, dest):
+        """The move didn't work: the shortcuts open the one in the old folder again."""
+        install_folder.record(before)
+        if not install_folder.same(before, dest) and (before / "install.sh").exists():
+            try:
+                self.run(["bash", before / "install.sh", "--update", "--prepared"], cwd=before)
+            except (OSError, RuntimeError) as e:
+                self.log(f"couldn't connect the oncord in {before} again: {e}")
+
+    def _moved(self, before, dest):
+        self.wanted = None
+        if not install_folder.moving():
+            return
+        self._stop_proxy()  # it runs from the old folder
+        try:
+            install_folder.finish(self.log)
+        except install_folder.Refused as e:  # the new one works, and the next run tries again
+            self.log(f"The old oncord wasn't removed. {e}")
 
     def _beside(self, what):
         return self.dest.with_name(f"{self.dest.name}.{what}")
@@ -506,19 +616,31 @@ class Backend:
         return True
 
     def uninstall(self):
+        if not (WINDOWS or MAC):
+            self._finish_move()
+            install_folder.put_back(install_folder.current())
+            install_folder.ready(install_folder.current())
+            install_folder.ready(self.data)
         self.close_discord()
         root = self.root()
+        self.wanted = None
         self.step("Putting Discord back")
         if self.injected() and root:
             self.launcher(root, "uninject")
+        elif self.injected() and not (WINDOWS or MAC):  # its disk isn't there
+            for line in launcher.uninject():
+                self.log(line)
         self.step("Removing oncord's files")
         if WINDOWS:
             return self._uninstall_windows(root)
         if self.from_source(root):
             self.log(f"oncord runs from a source folder ({root}): left as it is. Discord opens normally again.")
             return
-        self._remove_posix_entries()
+        dest = self.dest  # found through the link that goes now
+        self._remove_posix_entries(dest)
         self._stop_proxy()
+        if not MAC and not install_folder.is_default(dest):
+            install_folder.remove(dest, self.log, last=True)
         if self.data.exists():
             self._remove_data()
         self.log(
@@ -563,10 +685,10 @@ class Backend:
             self.data.rmdir()
         self.log(f"removed {self.data}" + (" except those" if keep else ""))
 
-    def _remove_posix_entries(self):
+    def _remove_posix_entries(self, dest):
         home = Path.home()
         link = self.bin / "oncord"
-        if link.is_symlink() and str(link.resolve()).startswith(str(self.dest)):
+        if link.is_symlink() and any(link.resolve().is_relative_to(d) for d in (dest, dest.resolve())):
             link.unlink()
             self.log(f"removed {link}")
         entries = [
@@ -582,7 +704,7 @@ class Backend:
                 )
             except OSError:
                 continue
-            if str(self.dest) in text:
+            if str(dest) in text or f"Exec={launcher._desktop_quote(str(dest / 'oncord'))}\n" in text:
                 shutil.rmtree(e) if e.is_dir() else e.unlink()
                 self.log(f"removed {e}")
 
@@ -799,8 +921,15 @@ class TkWindow:
 
     def run(self):
         self.refresh()
+        threading.Thread(target=self.look_up, daemon=True).start()
         self.pump()
         self.root.mainloop()
+
+    def look_up(self):
+        """Only a new enough version can go into a folder of your choice."""
+        if self.backend.state()["folder"]:
+            self.backend.look_up()
+            self.events.put(("looked up", None))
 
     def label(self, parent, text, colour, size, **options):
         return self.tk.Label(parent, text=text, fg=colour, bg=BG, font=(self.base, size), **options)
@@ -826,10 +955,84 @@ class TkWindow:
         info = self.tk.Frame(self.root, bg=BG)
         info.pack(fill="x", padx=24, pady=6)
         self.rows = {}
-        for i, key in enumerate(("Discord", "oncord", "Starting Discord")):
-            self.label(info, key, MUTED, 10).grid(row=i, column=0, sticky="nw", pady=3)
+        for i, key in enumerate(("Discord", "oncord", "Folder", "Starting Discord")):
+            name = self.label(info, key, MUTED, 10)
+            name.grid(row=2 * i, column=0, sticky="nw", pady=3)
             self.rows[key] = self.label(info, "", TEXT, 10, anchor="w", justify="left", wraplength=400)
-            self.rows[key].grid(row=i, column=1, sticky="nw", padx=14, pady=3)
+            self.rows[key].grid(row=2 * i, column=1, sticky="nw", padx=14, pady=3)
+            if key == "Folder":
+                self.folder_row = [name, self.rows[key], self.draw_folder_links(info, 2 * i + 1)]
+
+    def draw_folder_links(self, info, row):
+        links = self.tk.Frame(info, bg=BG)
+        links.grid(row=row, column=1, sticky="nw", padx=14, pady=(0, 3))
+        self.change_b = self.link(links, "Change", self.change_folder)
+        self.default_b = self.link(links, "Use the default", lambda: self.choose(install_folder.default()))
+        return links
+
+    def link(self, parent, text, command):
+        b = self.tk.Button(
+            parent,
+            text=text,
+            command=command,
+            relief="flat",
+            bd=0,
+            font=(self.base, 10),
+            padx=0,
+            pady=0,
+            cursor="hand2",
+            bg=BG,
+            fg=LINK,
+            activebackground=BG,
+            activeforeground=TEXT,
+            disabledforeground=MUTED,
+            highlightthickness=0,
+        )
+        b.pack(side="left", padx=(0, 14))
+        return b
+
+    def change_folder(self):
+        from tkinter import filedialog
+
+        start = self.backend.dest.parent
+        folder = filedialog.askdirectory(
+            title="Where should oncord go?",
+            initialdir=start if start.is_dir() else Path.home(),
+            mustexist=True,
+            parent=self.root,
+        )
+        if folder:
+            self.choose(folder)
+
+    def choose(self, folder):
+        from tkinter import messagebox
+
+        try:
+            self.backend.choose(str(folder))
+        except install_folder.Refused as e:
+            messagebox.showerror("oncord can't go there", str(e), parent=self.root)
+        self.refresh()
+
+    def show_folder(self, s):
+        shown = s["folder"] and (s["choice"] or not s["default"])
+        for part in self.folder_row:
+            part.grid() if shown else part.grid_remove()
+        if not shown:
+            return
+        short = lambda path: str(path).replace(str(Path.home()), "~", 1)  # noqa: E731
+        lines = [short(s["folder"])]
+        if s["from"]:
+            lines.append(f"oncord moves here from {short(s['from'])}. You also get the newest normal version.")
+        if s["unlisted"]:
+            lines.append("The list of oncord's files there is gone. Press Reinstall to make a new one.")
+        self.rows["Folder"]["text"] = s["missing"] or "\n".join(lines)
+        for b in (self.change_b, self.default_b):
+            b["state"] = "disabled" if self.busy else "normal"
+            b.pack_forget()
+        if s["choice"]:
+            self.change_b.pack(side="left", padx=(0, 14))
+        if not s["default"]:
+            self.default_b.pack(side="left")
 
     def draw_buttons(self):
         self.buttons = self.tk.Frame(self.root, bg=BG)
@@ -900,11 +1103,16 @@ class TkWindow:
             rows["oncord"]["text"] = f"installed, v{s['version']}{where}"
         else:
             rows["oncord"]["text"] = "not installed"
-        rows["Starting Discord"]["text"] = "opens Discord with oncord" if s["injected"] else "opens the normal Discord"
+        rows["Starting Discord"]["text"] = (
+            "opens Discord with oncord" if s["injected"] and not s["missing"] else "opens the normal Discord"
+        )
         installed = s["root"] is not None
         offered = not s["phoenix"] and not why_not
         done = installed and s["injected"]
         self.repair_b["text"] = "Leave the beta" if "-beta" in (s["version"] or "") else "Reinstall"
+        if s["from"]:
+            self.repair_b["text"] = "Move oncord"
+        self.show_folder(s)
         busy, getting = self.busy, self.getting
         self.get_b["text"] = "Cancel" if getting else "Get Phoenix"
         for b, shown, on in (
@@ -912,7 +1120,7 @@ class TkWindow:
             (self.install_b, s["phoenix"] and not getting and not done, not busy),
             (self.repair_b, s["phoenix"] and not getting and done, not busy),
             (self.refresh_b, why_not, not busy),
-            (self.remove_b, installed or s["injected"], not busy),
+            (self.remove_b, installed or s["injected"] or s["missing"], not busy),
         ):
             b.pack_forget()
             if shown:
@@ -978,6 +1186,8 @@ class TkWindow:
             self.write(value)
         elif kind == "step":
             self.rows["Discord"]["text"] = value
+        elif kind == "looked up":
+            self.refresh()
         elif kind == "downloaded":
             self.getting = False
             self.refresh()
@@ -1001,6 +1211,8 @@ if __name__ == "__main__":
     use_system_libraries()
     if len(sys.argv) > 1 and sys.argv[1] in ("install", "repair", "uninstall", "status"):
         b = Backend()
+        if sys.argv[2:3] == ["--folder"] and len(sys.argv) == 4 and not (WINDOWS or MAC):
+            b.choose(sys.argv[3])
         if sys.argv[1] == "status":
             print(b.state())
         else:

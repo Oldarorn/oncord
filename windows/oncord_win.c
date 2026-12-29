@@ -27,6 +27,7 @@ static chain_fn real_chain;
 static policy_fn real_policy;
 static unsigned short proxy_port = 47443;
 static PCCERT_CONTEXT ca;      // oncord's CA, or NULL
+static HCERTSTORE ca_store;    // in memory, only the CA is in it
 static int debug;
 
 static char log_path[MAX_PATH];   // ONCORD_LOG: Phoenix is a GUI app, its stderr goes nowhere
@@ -108,9 +109,23 @@ static int chain_is_ours(PCCERT_CHAIN_CONTEXT chain) {
 // like expired or wrong use, stays an error.
 #define OURS_OK (CERT_TRUST_IS_UNTRUSTED_ROOT | CERT_TRUST_IS_PARTIAL_CHAIN | CERT_TRUST_REVOCATION_STATUS_UNKNOWN | CERT_TRUST_IS_OFFLINE_REVOCATION)
 
+// The proxy doesn't send its CA. Another program's mitmproxy CA in Windows' store has the same name, and Windows would
+// take that one for ours. So it gets ours together with what Phoenix hands it. NULL if the certificate isn't ours.
+static HCERTSTORE with_ca(PCCERT_CONTEXT cert, HCERTSTORE extra) {
+    if (!ca_store || !ours(cert)) return NULL;
+    HCERTSTORE both = CertOpenStore(CERT_STORE_PROV_COLLECTION, 0, 0, 0, NULL);
+    if (!both) return NULL;
+    if (CertAddStoreToCollection(both, ca_store, 0, 1) && (!extra || CertAddStoreToCollection(both, extra, 0, 0)))
+        return both;
+    CertCloseStore(both, 0);
+    return NULL;
+}
+
 static BOOL WINAPI my_chain(HCERTCHAINENGINE engine, PCCERT_CONTEXT cert, LPFILETIME time, HCERTSTORE extra,
     PCERT_CHAIN_PARA para, DWORD flags, LPVOID reserved, PCCERT_CHAIN_CONTEXT *out) {
-    BOOL ok = real_chain(engine, cert, time, extra, para, flags, reserved, out);
+    HCERTSTORE both = with_ca(cert, extra);
+    BOOL ok = real_chain(engine, cert, time, both ? both : extra, para, flags, reserved, out);
+    if (both) CertCloseStore(both, 0);   // the chain keeps what it uses
     if (ok && out && chain_is_ours(*out)) {
         say("[oncord] trusting the proxy's certificate\n", NULL, 0);
         CERT_CHAIN_CONTEXT *c = (CERT_CHAIN_CONTEXT *)*out;
@@ -158,6 +173,10 @@ static void load_ca(void) {
     DWORD dn = sizeof der;
     if (CryptStringToBinaryA(pem, n, CRYPT_STRING_BASE64HEADER, der, &dn, NULL, NULL))
         ca = CertCreateCertificateContext(X509_ASN_ENCODING, der, dn);
+    if (ca) {
+        ca_store = CertOpenStore(CERT_STORE_PROV_MEMORY, 0, 0, 0, NULL);
+        if (ca_store) CertAddCertificateContextToStore(ca_store, ca, CERT_STORE_ADD_ALWAYS, NULL);
+    }
     say(ca ? "[oncord] trusting oncord's CA from %s\n" : "[oncord] bad CA file %s\n", path, 0);
 }
 

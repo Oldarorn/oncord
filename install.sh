@@ -6,6 +6,7 @@
 #   ./install.sh --update      (the auto-updater) keep the entry as it is now
 #   ./install.sh --prepare DIR (updates) only set up and build this copy, which then replaces DIR
 #   ./install.sh --prepared    (updates) --prepare was run, do the rest
+# This copy stays in the folder it is in. site/install.sh has --folder.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 cd "$ROOT"
@@ -33,14 +34,20 @@ if [[ $PREPARED == 0 ]]; then
     make -s -C preload
   fi
 fi
-if [[ -n $PREPARE ]]; then exit 0; fi
 PYTHON=python3
 if [[ -x python/bin/python ]]; then PYTHON=$ROOT/python/bin/python; fi
+if [[ -n $PREPARE ]]; then
+  # a folder the user chose: what isn't oncord's in it comes along
+  if [[ -f $PREPARE/.oncord-files ]]; then "$PYTHON" -s core/install_folder.py carry "$PREPARE" "$ROOT"; fi
+  exit 0
+fi
 
 BIN=${XDG_BIN_HOME:-$HOME/.local/bin}
 mkdir -p "$BIN"
 ln -sf "$ROOT/oncord" "$BIN/oncord"
 APPS=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+EXEC=$ROOT/oncord
+case $EXEC in *[!A-Za-z0-9/._+-]*) EXEC=$("$PYTHON" -s core/launcher.py quote "$EXEC") ;; esac
 mkdir -p "$APPS"
 cat > "$APPS/oncord.desktop" <<EOF
 [Desktop Entry]
@@ -48,7 +55,7 @@ Type=Application
 Name=oncord
 GenericName=Discord with oncord
 Comment=Discord Phoenix with oncord's plugins
-Exec=$ROOT/oncord
+Exec=$EXEC
 Icon=$ROOT/assets/icon-256.png
 Terminal=false
 Categories=Network;InstantMessaging;

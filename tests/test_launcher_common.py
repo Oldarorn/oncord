@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from helpers import wait_for
 from own_processes import only_ours
 
 only_ours()
@@ -121,15 +122,36 @@ assert sh("wait_until true; wait_while false; echo ok") == "ok\n" and time.time(
 with socket.socket() as s:
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
-listen = (
-    f"import socket,time; s=socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); "
-    f"s.bind(('127.0.0.1',{port})); s.listen(); time.sleep(120)"
-)
+stand_in = tmp / "stand-in" / "core" / "oncord.py"  # by this name the launchers know a proxy
+stand_in.parent.mkdir(parents=True)
+stand_in.write_text("""\
+import signal, socket, sys, time
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+if "hangs" in sys.argv:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+s.bind(("127.0.0.1", int(sys.argv[1])))
+s.listen()
+while "hangs" in sys.argv:
+    time.sleep(1)
+while True:
+    c = s.accept()[0]
+    said = b""
+    while b"\\r\\n\\r\\n" not in said and (more := c.recv(999)):
+        said += more
+    if said:
+        c.sendall(b"HTTP/1.1 404 Not Found\\r\\n\\r\\n")
+    c.close()
+""")
+listen = f"{sys.executable} {stand_in} {port}"
+hangs = f"{listen} hangs"
 data = home / ".local/share/oncord"
 
 
-def fake_daemon(stamp):
-    d = subprocess.Popen(["bash", "-c", f'{sys.executable} -c "{listen}" & wait'])
+def fake_daemon(stamp, proxy=listen, name="--proxy-daemon"):
+    d = subprocess.Popen(["bash", "-c", f"{proxy} & wait", name])
+    (home / ".config/oncord").mkdir(parents=True, exist_ok=True)
+    (home / ".config/oncord/native-ready").write_text("1\n")
     data.mkdir(parents=True, exist_ok=True)
     (data / "proxy-stamp").write_text(f"{d.pid} {stamp}\n")
     for _ in range(100):
@@ -153,6 +175,27 @@ assert (
 out = sh(no_phoenix + "restart_stale_proxy; port_open || echo closed", ONCORD_PORT=str(port))
 assert out == "oncord: the proxy runs older code, restarting it\nclosed\n", out
 assert d.wait(timeout=10) is not None
+# one that hangs has the port, doesn't answer and doesn't hear TERM: it's ended for good, but not under an open Discord
+d = fake_daemon(current, hangs)
+said = 'phoenix_running() { return 0; }; tell() { echo "$1"; }; restart_stale_proxy; port_open && echo open'
+out = sh(said, ONCORD_PORT=str(port))
+assert out.startswith("oncord is stuck. Quit Discord") and out.endswith("open\n"), out
+out = sh(no_phoenix + "restart_stale_proxy; port_open || echo closed", ONCORD_PORT=str(port))
+assert out == "oncord: the proxy doesn't answer, restarting it\nclosed\n", out
+d.wait(timeout=10)
+# the number in proxy-stamp is another program's by now
+# Discord was just quit, which takes seconds with such a proxy: wait for it
+d = fake_daemon(current, hangs)
+quitting = 'phoenix_running() { [ "$SECONDS" -lt 2 ]; }; '
+out = sh(quitting + "restart_stale_proxy; port_open || echo closed", ONCORD_PORT=str(port))
+assert "doesn't answer" in out and out.endswith("closed\n"), out
+d.wait(timeout=10)
+
+d = fake_daemon("0.0.1-1", hangs, "something-else")
+assert sh(no_phoenix + "restart_stale_proxy; port_open && echo open", ONCORD_PORT=str(port)) == "open\n"
+assert d.poll() is None
+subprocess.run(["pkill", "-9", "-P", str(d.pid)], check=True)
+d.wait(timeout=10)
 # no proxy-stamp: whose proxy it is isn't known, so it is left alone, and none is searched for by name
 d = fake_daemon(current)
 (data / "proxy-stamp").unlink()
@@ -251,6 +294,23 @@ for how in ("TERM", "INT", "HUP", "0"):  # 0 sends nothing: it exits with status
 runs, out = daemon_runs("SEGV", before="CRASHES=3; SECONDS=300;")
 assert runs == 4, out
 
+# Discord is closed, and the proxy doesn't hear TERM
+fake_proxy.write_text(
+    f"import os, signal, time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+    f"print(os.getpid(), file=open({str(mitm_runs)!r}, 'w'), flush=True)\ntime.sleep(120)\n"
+)
+subprocess.run(
+    [
+        "bash",
+        "-c",
+        f'. "{COMMON}"; sleep() {{ command sleep 0.05; }}; phoenix_running() {{ return 1; }}; run_proxy_daemon',
+    ],
+    timeout=60,
+    env={"PATH": "/usr/bin:/bin", "HOME": str(home), "ONCORD_DIR": str(root), "ONCORD_PORT": "47630"},
+)
+cmdline = Path("/proc", mitm_runs.read_text(encoding="utf-8").strip(), "cmdline")
+assert wait_for(lambda: not cmdline.exists() or not cmdline.read_bytes()), "it still runs"  # empty: ended
+
 spec = importlib.util.spec_from_file_location("oncord_proxy_main", REPO / "windows/proxy_main.py")
 proxy_main = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(proxy_main)
@@ -317,7 +377,7 @@ assert started == [[str(win.ROOT / "proxy" / "oncord-proxy.exe"), *options(win.C
 assert (win.DATA / "proxy.log").stat().st_size == 0 and (win.DATA / "proxy.log.1").exists()
 assert waits == [False] * 3 and polls == [True, True], (waits, polls)
 started.clear()
-win.port_open = lambda: True
+win.port_open = win.proxy_answers = lambda: True
 win.start_proxy()
 assert started == [] and ready.exists()
 ready.unlink()
@@ -332,9 +392,7 @@ cfg = home / ".config" / "oncord"
 cfg.mkdir(parents=True, exist_ok=True)
 (cfg / "native-ready").write_text("old\n")
 fake_self = tmp / "fake-oncord"
-fake_self.write_text(
-    f'#!/bin/bash\n{sys.executable} -c "{listen}" &\nsleep 0.6\necho $$ > "{cfg}/native-ready"\nwait\n'
-)
+fake_self.write_text(f'#!/bin/bash\n{listen} &\nsleep 0.6\necho $$ > "{cfg}/native-ready"\nwait\n')
 fake_self.chmod(0o755)
 t = time.time()
 pid = sh(f'start_proxy "{fake_self}"; cat "$READY"', ONCORD_PORT=str(port)).strip()

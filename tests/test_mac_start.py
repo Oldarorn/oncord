@@ -85,5 +85,21 @@ assert got.exists(), (
 copy = data / "phoenix/2.0.9/Discord.app/Contents/MacOS/Discord"
 found = got.read_text(encoding="utf-8").splitlines()
 assert found == [str(library), port, str(ca), str(copy), "--one", "two words"], found
+
+# macOS doesn't let oncord list Discord's folder (-f: bash doesn't either), so boot-state says which build it is
+discord = home / "Library/Application Support/discord"
+(discord / "phoenix").mkdir(parents=True)
+(discord / "phoenix/boot-state").write_text('{"version": "2.0.9"}', encoding="utf-8")
+shutil.copytree(app, discord / "phoenix-2.0.9/Discord.app")
+got.unlink()
+del env["ONCORD_PHOENIX"]
+with socket.socket() as proxy:
+    proxy.bind(("127.0.0.1", 0))
+    proxy.listen()
+    env["ONCORD_PORT"] = str(proxy.getsockname()[1])
+    find = script[script.index("is_phoenix() {") : script.index("PHX=$(find_phoenix)")].replace("/usr/libexec/", "")
+    body = f'ONCORD_DIR={root}; . "$ONCORD_DIR/launchers/common.sh"\n{find}\nset -f; find_phoenix'
+    r = subprocess.run(["/bin/bash", "-euc", body], env=env, capture_output=True, text=True, timeout=60)
+assert r.stdout.strip() == str(discord / "phoenix-2.0.9/Discord.app"), r.stdout + r.stderr
 shutil.rmtree(tmp)
 print("mac start ok")

@@ -9,6 +9,7 @@ import os
 import socket
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -59,6 +60,24 @@ def test_box():
         assert switched == [(5, True)]
     finally:
         discord_window.user32, discord_window.find, discord_window.no_typing = real
+
+
+def test_box_in_front():
+    """Every error box asks for MB_SETFOREGROUND and MB_TOPMOST, the injector's too."""
+    shown, real = [], (win.box, win.sys)
+    win.box = lambda msg, kind: shown.append(kind)
+    win.sys = SimpleNamespace(platform="win32", stderr=sys.stderr)
+    dialogs = os.environ.pop("ONCORD_NO_DIALOG", None)
+    try:
+        win.show("text", 0x10)
+    finally:
+        win.box, win.sys = real
+        if dialogs is not None:
+            os.environ["ONCORD_NO_DIALOG"] = dialogs
+    assert shown == [0x50010]
+    source = (REPO / "windows" / "inject.c").read_text(encoding="utf-8")
+    calls = [line for line in source.splitlines() if "MessageBoxW(" in line]
+    assert len(calls) == 1 and "MB_SETFOREGROUND | MB_TOPMOST" in calls[0], calls
 
 
 def test_typing():
@@ -209,6 +228,7 @@ class Windows:
 def test_proxy_port():
     win = load("oncord")
     win.DATA = tmp / "ports"
+    win.proxy_answers = lambda: True
     ready = win.DATA / "native-ready"
     attempts = []
     win.tasklist = lambda *args: {"1"} if "pid" in args[1] else set()  # no proxy runs
@@ -278,6 +298,60 @@ def test_proxy_port():
         assert win.proxy_ports() == set() and not win.proxy_runs()
 
 
+def test_proxy_hangs():
+    """It has the port but doesn't answer: another one takes its place, unless Discord is open."""
+    win = load("oncord")
+    done = []
+    win.DATA, win.port_open = tmp / "hangs", lambda: not done
+    win.proxy_runs = lambda: not done
+    win.stop_proxy = lambda: done.append("stopped")
+    win.launch_proxy = lambda ready: done.append("started") or True
+    win.proxy_cmd = lambda: ["oncord-proxy.exe"]
+    win.available_port = lambda port: port
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        win.PORT = s.getsockname()[1]
+        assert not win.proxy_answers(0.2)
+        answers, win.proxy_answers = win.proxy_answers, lambda: False
+        win.open_with_oncord = lambda: ["Discord.exe"]
+        win.start_proxy()
+        assert done == []
+        win.open_with_oncord = list
+        win.start_proxy()
+        assert done == ["stopped", "started"]
+
+        def one():
+            c = s.accept()[0]
+            c.recv(999)
+            c.sendall(b"HTTP/1.1 404 Not Found\r\n\r\n")
+            c.close()
+
+        s.accept()[0].close()  # the try above
+        threading.Thread(target=one, daemon=True).start()
+        assert answers(10)
+
+
+def test_own_port():
+    """The port that a program started by Discord inherits is ours only if the user set it."""
+    with patch.dict(os.environ, ONCORD_PORT="50123", ONCORD_PORT_AUTO="1"):
+        assert load("oncord").PORT == 47443 and "ONCORD_PORT" not in os.environ
+    with patch.dict(os.environ, ONCORD_PORT="50123"):
+        assert load("oncord").PORT == 50123 and os.environ["ONCORD_PORT"] == "50123"
+
+
+def test_other_user():
+    """Another user's proxy isn't yours: only tasklist's rows of this session count, starting ones too."""
+    win = load("oncord")
+    asked = []
+    win.proxy_cmd = lambda: ["oncord-proxy.exe"]
+    win.our_session = lambda: ("/fi", "session eq 2")
+    win.tasklist = lambda *args: asked.append(args) or ({"20"} if "session eq 2" in args else {"10", "20"})
+    lines = "TCP 127.0.0.1:47443 0.0.0.0:0 LISTENING 10\nTCP 127.0.0.1:50000 0.0.0.0:0 LISTENING 20\n"
+    win.subprocess = SimpleNamespace(CREATE_NO_WINDOW=0, check_output=lambda *a, **k: lines.encode())
+    assert win.proxy_ports() == {50000} and "imagename eq oncord-proxy.exe" in asked[0]
+
+
 def test_proxy_start():
     win = load("oncord")
     win.DATA = tmp / "start"
@@ -323,6 +397,45 @@ def test_proxy_start():
         assert win.available_port(47443) == 50000
 
 
+def test_blocked_program():
+    """An antivirus that checks a new file refuses it for a moment, or for good."""
+    import files
+
+    win = load("oncord")
+
+    def refused(code):
+        e = (PermissionError if code == 5 else OSError)(13, "Access is denied")
+        e.winerror = code
+        return e
+
+    left = []
+
+    def spawn(cmd, **_more):
+        if left:
+            raise left.pop()
+        return "runs"
+
+    win.subprocess = SimpleNamespace(Popen=spawn)
+    ticks = iter(range(1000))
+    clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda s: None)
+    with patch.object(files, "os", SimpleNamespace(name="nt")), patch.object(files, "time", clock):
+        left[:] = [refused(5), refused(5)]
+        assert win.start(["C:/o/oncord-proxy.exe"]) == "runs"
+        for code in (5, 225, 4551, 4556, 4581):
+            left[:] = [refused(code) for _ in range(20)]
+            try:
+                win.start(["C:/o/oncord-proxy.exe"])
+            except win.Broken as e:
+                assert str(e) == win.BLOCKED.format("oncord-proxy.exe")
+            else:
+                raise AssertionError(code)
+        left[:] = [refused(8)]
+        try:
+            win.start(["x"])
+        except OSError as e:
+            assert e.winerror == 8  # something else: said as it is
+
+
 def test_canary():
     win = load("oncord")
     home = tmp / "canary"
@@ -361,7 +474,10 @@ def test_canary():
                 (win.DATA / "launcher.json").write_text('{"discord": "canary"}')
             w = Windows(Discord=False, DiscordCanary=True)
             assert run(w, "restart") is None and w.started == [start], (w.started, asked)
-            assert w.env["ONCORD_PORT"] == str(win.PORT)
+            assert w.env["ONCORD_PORT"] == str(win.PORT) and w.env["ONCORD_PORT_AUTO"] == "1"
+            with patch.dict(os.environ, ONCORD_PORT=str(win.PORT)):  # set by the user
+                fixed = Windows(Discord=False, DiscordCanary=True)
+                assert run(fixed, "restart") is None and "ONCORD_PORT_AUTO" not in fixed.env
             assert w.killed == ["DiscordCanary.exe", "oncord-proxy.exe"] and w.open == {"Discord.exe": False}
             old = win.ROOT / "oncord.dll.1.old"
             for reply, killed in ((7, []), (6, ["DiscordCanary.exe"])):
@@ -473,6 +589,7 @@ if __name__ == "__main__":
     test_uninstall()
     test_proxy_port()
     test_proxy_start()
+    test_blocked_program()
     test_canary()
     test_proxy_ends()
     print("windows launcher ok")

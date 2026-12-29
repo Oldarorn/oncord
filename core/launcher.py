@@ -113,6 +113,11 @@ def linux_files(discord=STABLE):
     apps = _xdg_data() / "applications"
     entry = f"{discord.command}.desktop"
     script = str(ROOT / "oncord")
+    wrapper_path = _bin_dir() / discord.command
+    run, start = f"{_desktop_quote(script)} --discord", f'exec {shlex.quote(script)} --discord "$@"'
+    if _in_chosen_folder():
+        run = _desktop_quote(str(wrapper_path))
+        start = _WITHOUT.format(script=shlex.quote(script), command=discord.command, data=discord.data, mark=MARK)
     desktop = "\n".join(
         [
             "[Desktop Entry]",
@@ -120,7 +125,7 @@ def linux_files(discord=STABLE):
             f"Name={discord.label}",
             "GenericName=Internet Messenger",
             "Comment=Discord with oncord. Run 'oncord uninject' to get the normal Discord back",
-            f"Exec={_desktop_quote(script)} --discord %u",
+            f"Exec={run} %u",
             f"Icon={_original_icon(apps, entry)}",
             "Terminal=false",
             "Categories=Network;InstantMessaging;",
@@ -134,11 +139,47 @@ def linux_files(discord=STABLE):
         [
             "#!/bin/sh",
             f"# {MARK}: opens Discord with oncord. `oncord uninject` removes this file.",
-            f'exec {shlex.quote(script)} --discord "$@"',
+            start,
             "",
         ]
     )
-    return {apps / entry: (desktop, 0o644), _bin_dir() / discord.command: (wrapper, 0o755)}
+    return {apps / entry: (desktop, 0o644), wrapper_path: (wrapper, 0o755)}
+
+
+# The disk of a folder the user chose can be missing, which must not keep anyone from Discord.
+_WITHOUT = """\
+if [ -x {script} ]; then exec {script} --discord "$@"; fi
+tell() {{
+    echo "oncord: $1" >&2
+    if command -v notify-send >/dev/null; then notify-send -a oncord oncord "$1" >/dev/null 2>&1; fi
+}}
+IFS=:
+for folder in $PATH /usr/bin; do
+    if [ -x "$folder/{command}" ] && ! grep -q '^# {mark}:' "$folder/{command}"; then
+        tell "oncord's folder isn't there, so Discord opens without it."
+        exec "$folder/{command}" "$@"
+    fi
+done
+phoenix=$(ls -d "$HOME/.config/{data}"/phoenix-*/bin/discord-phoenix 2>/dev/null | sort -rV | head -n 1)
+if [ -x "$phoenix" ]; then
+    tell "oncord's folder isn't there, so Discord opens without it."
+    for arg in "$@"; do   # Phoenix only takes a link
+        shift
+        case $arg in discord:*) set -- "$@" "$arg" ;; esac
+    done
+    exec "$phoenix" "$@"
+fi
+tell "oncord's folder isn't there, and no other Discord was found. Connect its disk, or run the oncord installer."
+exit 1"""
+
+
+def _in_chosen_folder():
+    """As core/install_folder.py's chosen(), which can't be imported here."""
+    try:
+        recorded = (data_dir() / "install-folder").read_text(encoding="utf-8").rstrip("\n")
+    except (OSError, ValueError):
+        recorded = ""
+    return (ROOT / ".oncord-files").exists() or recorded == str(ROOT)
 
 
 def _is_ours_file(path):
@@ -545,6 +586,8 @@ def main(argv):
         print("oncord:", state)
         for f in files:
             print("   ", f)
+    elif cmd == "quote":  # for install.sh
+        print(_desktop_quote(argv[2]))
     else:
         print("usage: oncord inject | uninject | status", file=sys.stderr)
         return 2

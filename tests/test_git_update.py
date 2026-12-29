@@ -74,7 +74,7 @@ def make_hub():
     git(hub, "init", "-q")
     base = {
         "install.sh": INSTALL,
-        ".gitignore": ".venv/\n*.so\n*.log\n",
+        ".gitignore": "__pycache__/\n.venv/\n*.so\n*.log\n",
         "preload/a.c": "a",
         "plugins/a.py": "",
         "gone/old.py": "old",
@@ -82,9 +82,13 @@ def make_hub():
     base["oncord"] = (REPO / "oncord").read_text(encoding="utf-8")
     for name in (
         "core/updater.py",
+        "core/install_folder.py",
+        "core/launcher.py",
+        "core/discord_installs.py",
         "core/git_update.py",
         "core/update_command.py",
         "core/paths.py",
+        "core/web.py",
         "launchers/common.sh",
     ):
         base[name] = (REPO / name).read_text(encoding="utf-8")
@@ -682,13 +686,13 @@ case "$ANSWER" in wait) while :; do sleep .05; done ;; *) echo "$ANSWER" ;; esac
             time.sleep(0.02)
         return told.read_text(encoding="utf-8")
 
-    assert said(ANSWER="go") == "-a oncord --wait --action go=Do It oncord A is out.\n" and clicked == [1]
+    assert said(ANSWER="go") == "-a oncord --wait --action go=Do It -- oncord A is out.\n" and clicked == [1]
     said(ANSWER="")
     time.sleep(0.2)
     assert not clicked
-    assert said(CAN="(['body'],)") == "-a oncord oncord A is out. Do it yourself.\n"
-    assert said(CAN="") == "-a oncord oncord A is out. Do it yourself.\n"
-    assert said(CAN="(['actions'],)", HELP="an old one") == "-a oncord oncord A is out. Do it yourself.\n"
+    assert said(CAN="(['body'],)") == "-a oncord -- oncord A is out. Do it yourself.\n"
+    assert said(CAN="") == "-a oncord -- oncord A is out. Do it yourself.\n"
+    assert said(CAN="(['actions'],)", HELP="an old one") == "-a oncord -- oncord A is out. Do it yourself.\n"
     # nobody would answer the button any more
     signal.signal(signal.SIGINT, signal.default_int_handler)  # ignored in a shell's background job, and sh keeps that
     said(HELP="--action", ANSWER="wait")

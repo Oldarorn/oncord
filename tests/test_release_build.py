@@ -73,6 +73,8 @@ for lock, want in (
 
 
 jobs = loaded["beta.yml"]["jobs"]
+starts = re.search(r"^on:\n((?:  .*\n)+)", workflows["beta.yml"], re.M)[1]
+assert starts == "  workflow_dispatch:\n", "a merge into dev must not publish anything"
 assert set(jobs["beta"]["needs"]) == {"checks", "number"} and jobs["beta"]["uses"].endswith("/release.yml")
 assert jobs["checks"] == {**jobs["checks"], "uses": "./.github/workflows/checks.yml"}
 assert "macos-latest" not in workflows["checks.yml"], "GitHub often has no Mac free, and a beta waits for these"
@@ -130,6 +132,7 @@ if sys.platform == "linux":
     _, code = names_and_sums(built_on_mac, "gh() { :; }\n" + mac_script, out)
     assert code == 0
     urls = {p.name: p.as_uri() for p in out.iterdir()}
+    updater._get = lambda url, timeout=0: updater.urllib.request.urlopen(url)  # the files are on this PC
     for name in urls.keys() - {"SHA256SUMS"}:
         assert updater.published_sha256(urls, name, "9.0") == updater._sha256(out / name), name
     asked = {updater.WINDOWS_ARM64_ASSET, *(n for names in updater.ASSETS.values() for n in names)}

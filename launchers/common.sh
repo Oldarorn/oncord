@@ -115,6 +115,18 @@ port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
 READY=${XDG_CONFIG_HOME:-$HOME/.config}/oncord/native-ready
 proxy_ready() { [ -s "$READY" ] && port_open; }
 
+# A listening port isn't enough: a proxy that hangs still has it. The proxy answers this itself, Discord never hears
+# of it.
+proxy_answers() {
+    (
+        exec 3<>"/dev/tcp/127.0.0.1/$PORT" || exit 1
+        printf 'GET /oncord/ready HTTP/1.1\r\nHost: cdn.discordapp.com\r\nConnection: close\r\n\r\n' >&3
+        IFS= read -r -t 5 line <&3 || exit 1
+        case $line in HTTP/*) exit 0 ;; esac
+        exit 1
+    ) 2>/dev/null
+}
+
 # For up to 10 s. Both always return 0, so `set -e` never stops on them.
 wait_until() { local _i; for _i in $(seq 200); do "$@" && return 0; sleep 0.05; done; return 0; }
 wait_while() { local _i; for _i in $(seq 50); do "$@" || return 0; sleep 0.2; done; return 0; }
@@ -137,11 +149,12 @@ run_proxy_daemon() {
     # mitmproxy would write every TLS key there, and fail each connection if it can't
     unset SSLKEYLOGFILE MITMPROXY_SSLKEYLOGFILE
     run_mitm
-    trap 'kill $MITM 2>/dev/null' EXIT
+    trap end_mitm EXIT
     local idle=-20 ticks=0 code   # 20 s more for Phoenix to start
     while :; do
         if ! kill -0 $MITM 2>/dev/null; then
             code=0; wait $MITM || code=$?
+            MITM=
             may_run_again "$code" || break
             run_mitm
         fi
@@ -161,6 +174,18 @@ run_mitm() {
     # becomes the proxy itself (same PID)
     "$PYTHON_BIN/python" -s "$ONCORD_DIR/core/proxy_args.py" "$DATA/mitmproxy" "$PORT" "$ONCORD_DIR/core/oncord.py" &
     MITM=$!   # global: the EXIT trap runs after run_proxy_daemon has returned
+}
+
+# A proxy that hangs doesn't hear TERM. It would keep the port, and Discord from connecting, until the PC restarts. It's
+# our own child, so nothing else can have its number.
+end_mitm() {
+    local _i
+    [ -n "$MITM" ] && kill "$MITM" 2>/dev/null || return 0
+    for _i in $(seq 25); do
+        kill -0 "$MITM" 2>/dev/null || return 0
+        sleep 0.2
+    done
+    kill -9 "$MITM" 2>/dev/null || true
 }
 
 # Did the proxy crash (killed by a signal, but not asked to stop), at most 3 times in 5 minutes?
@@ -214,12 +239,43 @@ proxy_is_stale() {
     [ -n "$old_pid" ] && [ "$old_stamp" != "$(code_stamp)" ]
 }
 
-# After an update, a proxy left from before Discord's restart would keep its old code.
+# The number in proxy-stamp can be another program's by now.
+old_is_ours() {
+    [ -n "$old_pid" ] && ps -o args= -p "$old_pid" 2>/dev/null | grep -q -- --proxy-daemon
+}
+
+proxy_hangs() {
+    old_is_ours || return 1
+    wait_until proxy_ready   # opened twice: it may still be starting
+    ! proxy_answers
+}
+
+# After an update, a proxy left from before Discord's restart would keep its old code. One that hangs would keep Discord
+# from connecting.
 restart_stale_proxy() {
-    if phoenix_running || ! proxy_is_stale; then return 0; fi
-    echo "oncord: the proxy runs older code, restarting it"
+    local children pid old=0 hangs=0
+    if proxy_is_stale; then old=1; fi   # also sets old_pid
+    if phoenix_running; then
+        # maybe it's quitting: with a proxy that hangs that takes seconds
+        proxy_hangs || return 0
+        hangs=1
+        wait_while phoenix_running
+        if phoenix_running; then
+            tell "oncord is stuck. Quit Discord, wait a few seconds and open it again."
+            return 0
+        fi
+    fi
+    if [ $old = 1 ] && old_is_ours; then echo "oncord: the proxy runs older code, restarting it"
+    elif [ $hangs = 1 ] || proxy_hangs; then echo "oncord: the proxy doesn't answer, restarting it"
+    else return 0; fi
+    children=$(ps -A -o pid= -o ppid= | awk -v daemon="$old_pid" '$2 == daemon { print $1 }')
     pkill -P "$old_pid" 2>/dev/null || true
     kill "$old_pid" 2>/dev/null || true
+    wait_while port_open
+    if ! port_open; then return 0; fi
+    for pid in $children; do
+        if ps -o args= -p "$pid" 2>/dev/null | grep -q 'core/oncord\.py'; then kill -9 "$pid" 2>/dev/null || true; fi
+    done
     wait_while port_open
 }
 

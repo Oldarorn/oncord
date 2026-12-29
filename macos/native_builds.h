@@ -65,6 +65,7 @@ static const struct build BUILDS[] = {
         [PAGE_SCROLL]    = {0x1001170e8, 0x40,  0xc87a845ab66de6bd},   // as on Linux
         [PAINT_QUAD]     = {0x10a9fc780, 0x40,  0x00d52984cfceb940},
         [REGION_RENDER]  = {0x1072797d4, 0x3394, 0xa769fdeaedd0f082},   // whole, for the offset in it
+        [NODE_STYLE]     = {0x105e987a0, 0x9c, 0x8de5ce92f50e181c},   // whole, as chat_rows.h's
         // the page's look (all or none, see have_looks()): found from Linux's, see below
         [TEXT_STYLE]     = {0x105eabd60, 0x40,  0x6f86b6bad106c8f8},  // (these: their start only)
         [TEXT_COLOR]     = {0x105eabcb0, 0x40,  0x7790f9de78de29fc},
@@ -152,6 +153,8 @@ static const struct build BUILDS[] = {
         [PAGE_SCROLL]    = {0x1001170e8, 0x40,  0xc87aa45ab66e1d1d},   // as on Linux
         [PAINT_QUAD]     = {0x10a9fc780, 0x40,  0x00d52984cfceb940},
         [REGION_RENDER]  = {0x1072797d4, 0x3394, 0x4fe9ecec74b61b98},   // whole, for the offset in it
+        [NODE_STYLE]     = {0x105e987a0, 0x9c, 0xbd1174aff46e6498},   // whole, as chat_rows.h's
+        [PAINT_IMAGE]    = {0x10aa007c0, 0x40,  0xf2e999deb85e6ff4},
         // the page's look (all or none, see have_looks()): found from Linux's, see below
         [TEXT_STYLE]     = {0x105eabd60, 0x40,  0x6f86b6bad106c8f8},  // (these: their start only)
         [TEXT_COLOR]     = {0x105eabcb0, 0x40,  0x7790f9de78de29fc},
@@ -276,6 +279,10 @@ static const uint8_t PILL_CONTENTS_START[16] = { // sub sp, #0x1b0; stp x28, x27
 #define WINDOW_SIZE 0x3c20
 static const uint8_t PAINT_QUAD_START[16] = {  // stp d15, d14, [sp, #-0x90]!; stp d13, d12; stp d11, d10; stp d9, d8
     W(0x6db73bef), W(0x6d0133ed), W(0x6d022beb), W(0x6d0323e9)};
+// PAINT_IMAGE's first bytes (native/paint_image.h)
+#define HAVE_PAINT_IMAGE_START
+static const uint8_t PAINT_IMAGE_START[16] = {  // stp d13, d12, [sp, #-0x90]!; stp d11, d10; stp d9, d8; stp x28, x27
+    W(0x6db733ed), W(0x6d012beb), W(0x6d0223e9), W(0xa9036ffc)};
 // REGION_RENDER's first bytes (native/regions.h)
 #define HAVE_REGION_RENDER_START
 static const uint8_t REGION_RENDER_START[16] = {  // stp d11, d10, [sp, #-0x80]!; stp d9, d8; stp x28, x27; stp x26, x25

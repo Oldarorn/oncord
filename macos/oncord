@@ -47,8 +47,7 @@ find_phoenix() {
     for key in $(discords_to_try "$support"); do
         case $key in stable) name="Discord" ;; ptb) name="Discord PTB" ;; canary) name="Discord Canary" ;; esac
         dir=$support/$(discord_data "$key")
-        # Discord downloads each version to its own folder. macOS doesn't let other apps look in Discord's folder,
-        # so there the build that last booted (its phoenix/boot-state) is tried too.
+        # Discord downloads each version to its own folder
         boot=$(phoenix_boot "$dir")
         apps=()
         [ -z "$boot" ] || apps+=("$boot/$name.app")

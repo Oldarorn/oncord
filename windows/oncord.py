@@ -19,6 +19,9 @@ import threading
 import time
 from pathlib import Path
 
+# Discord hands its environment on to what it opens, maybe to us again. A port that we picked isn't one the user set.
+if os.environ.pop("ONCORD_PORT_AUTO", None):
+    os.environ.pop("ONCORD_PORT", None)
 PORT = int(os.environ.get("ONCORD_PORT", "47443"))
 HERE = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else HERE.parent
@@ -201,6 +204,26 @@ def proxy_cmd():
 MISSING = "oncord: {} is missing. Reinstall oncord (your antivirus may have removed it)."
 
 
+BLOCKED = (
+    "oncord: Windows didn't let {} start. An antivirus may be checking or blocking it. Open oncord again in a minute. "
+    "If this comes back, look in your antivirus or in Windows Security, Protection history, and tell us what it says."
+)
+# access denied, "contains a virus", blocked by an application control policy (4556: "malicious binary reputation")
+REFUSED = (5, 225, 4551, *range(4556, 4560), *range(4580, 4583))
+
+
+def start(cmd, **more):
+    """An antivirus that is still checking a new file refuses it for a moment."""
+    try:
+        return core_module("files").retry(lambda: subprocess.Popen(cmd, **more), 5.0)
+    except FileNotFoundError as e:
+        raise Broken(MISSING.format(cmd[0])) from e
+    except OSError as e:
+        if getattr(e, "winerror", None) in REFUSED:
+            raise Broken(BLOCKED.format(Path(cmd[0]).name)) from e
+        raise
+
+
 def someone_opened_discord():
     """For core/updater.py, which then looks for a new version, and proxy_main.py, which doesn't end just now."""
     with contextlib.suppress(OSError):
@@ -208,10 +231,24 @@ def someone_opened_discord():
         (DATA / "update" / "opened").touch()
 
 
+def our_session():
+    """tasklist's filter for the programs of whoever is signed in here, as another user can have oncord open too. It
+    takes the number in every language. Empty if Windows doesn't say."""
+    if sys.platform != "win32":
+        return ()
+    import ctypes
+    from ctypes import wintypes
+
+    session = wintypes.DWORD()
+    if not ctypes.WinDLL("kernel32").ProcessIdToSessionId(os.getpid(), ctypes.byref(session)):
+        return ()
+    return "/fi", f"session eq {session.value}"
+
+
 def proxy_ports():
-    """Where oncord's proxy listens, also one that isn't ready yet. None if Windows doesn't say."""
+    """Where your oncord's proxy listens, also one that isn't ready yet. None if Windows doesn't say."""
     image_name = Path(proxy_cmd()[0]).with_suffix(".exe").name
-    pids = tasklist("/fi", f"imagename eq {image_name}")
+    pids = tasklist("/fi", f"imagename eq {image_name}", *our_session())
     if not pids:
         return set() if tasklist("/fi", f"pid eq {os.getpid()}") else None
     if image_name != "oncord-proxy.exe":  # from the source: other Python programs have the same name
@@ -241,6 +278,23 @@ def proxy_runs():
     if ports and "ONCORD_PORT" not in os.environ and PORT not in ports:
         PORT = min(ports)
     return port_open() if ports is None else PORT in ports and port_open()
+
+
+def proxy_answers(seconds=15):
+    """A listening port isn't enough: a proxy that hangs still has it. One that is starting gets time. The proxy answers
+    this itself, Discord never hears of it."""
+    ask = b"GET /oncord/ready HTTP/1.1\r\nHost: cdn.discordapp.com\r\nConnection: close\r\n\r\n"
+    end = time.monotonic() + seconds
+    while (left := end - time.monotonic()) > 0:
+        try:
+            with socket.create_connection(("127.0.0.1", PORT), left) as s:
+                s.sendall(ask)
+                return s.recv(5) == b"HTTP/"
+        except TimeoutError:
+            return False
+        except OSError:
+            time.sleep(0.2)
+    return False
 
 
 def available_port(port):
@@ -283,6 +337,9 @@ def one_at_a_time():
             k.CloseHandle(mutex)
 
 
+PROXY_FAILED = "oncord: the proxy didn't start. See {}"
+
+
 def start_proxy():
     someone_opened_discord()
     with one_at_a_time():
@@ -292,7 +349,14 @@ def start_proxy():
 def _start_proxy():
     global PORT
     if proxy_runs():
-        return
+        # only oncord-proxy.exe can be ended by its name, and not under a Discord that is open
+        if proxy_answers() or open_with_oncord() or Path(proxy_cmd()[0]).name != "oncord-proxy.exe":
+            return
+        stop_proxy()
+        for _ in range(25):
+            if not port_open():
+                break
+            time.sleep(0.2)
     ready = core_module("paths").config_dir() / "native-ready"
     DATA.mkdir(parents=True, exist_ok=True)
     PORT = available_port(PORT)
@@ -306,7 +370,7 @@ def _start_proxy():
         PORT = available_port(0)
         if launch_proxy(ready):
             return
-    raise Broken("oncord: the proxy didn't start. See " + str(DATA / "proxy.log"))
+    raise Broken(PROXY_FAILED.format(DATA / "proxy.log"))
 
 
 def launch_proxy(ready):
@@ -314,10 +378,7 @@ def launch_proxy(ready):
     flags = subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS
     with open(DATA / "proxy.log", "ab") as log:
         offset = log.tell()
-        try:
-            child = subprocess.Popen(cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=flags)
-        except FileNotFoundError as e:
-            raise Broken(MISSING.format(cmd[0])) from e
+        child = start(cmd, stdout=log, stderr=log, stdin=subprocess.DEVNULL, creationflags=flags)
     for _ in range(100):  # at most 10 s, then Discord starts anyway with the previous state
         if child.poll() is not None:
             with open(DATA / "proxy.log", "rb") as log:
@@ -332,7 +393,7 @@ def launch_proxy(ready):
     else:
         if port_open():
             return True
-    raise Broken("oncord: the proxy didn't start. See " + str(DATA / "proxy.log"))
+    raise Broken(PROXY_FAILED.format(DATA / "proxy.log"))
 
 
 def ca_bundle():
@@ -539,7 +600,9 @@ def open_phoenix(phoenix, name):
             close_discord(name)
         start_proxy()  # the proxy ends without Discord, maybe while the box was open
     env = dict(os.environ, ONCORD_PORT=str(PORT), ONCORD_CA=str(ca_bundle()))
-    started = subprocess.Popen(
+    if "ONCORD_PORT" not in os.environ:
+        env["ONCORD_PORT_AUTO"] = "1"
+    started = start(
         [str(inject), str(dll), str(phoenix)] + sys.argv[1:], env=env, creationflags=subprocess.CREATE_NO_WINDOW
     )
     # Discord's updater can put its own shortcuts back. After Discord is starting, so this never slows it down.

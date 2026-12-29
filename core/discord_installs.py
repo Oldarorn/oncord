@@ -62,7 +62,7 @@ def _is_phoenix_app(app):
 
 
 def _boot_version(root):
-    """The Phoenix that last booted there, from its own phoenix/boot-state, or None."""
+    """As phoenix/boot-state says, or None."""
     try:
         state = json.loads((root / "phoenix/boot-state").read_text(encoding="utf-8"))
     except (OSError, ValueError):

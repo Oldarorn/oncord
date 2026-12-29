@@ -188,14 +188,17 @@ static int __attribute__((ms_abi)) palette_redraw_window(HWND_ h, intptr_t unuse
     return 1;
 }
 
+static void palette_show(void) {
+    palette_apply();
+    EnumThreadWindows(GetCurrentThreadId(), palette_redraw_window, 0);
+}
+
 static void __attribute__((ms_abi)) palette_tick(HWND_ h, uint32_t msg, uintptr_t id, uint32_t ms) {
     (void)h;
     (void)msg;
     (void)id;
     (void)ms;
-    if (!palette_load()) return;
-    palette_apply();
-    EnumThreadWindows(GetCurrentThreadId(), palette_redraw_window, 0);
+    if (palette_load()) palette_show();
 }
 
 // From the theme hook, so on the UI thread. 1 once the timer runs.

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import atexit
+import html
 import os
 import re
 import shutil
@@ -10,6 +11,7 @@ import sys
 import threading
 
 from host import log_line
+from texts import settled
 
 
 def open_path(target):
@@ -64,25 +66,38 @@ _ASK = (
 )
 
 
+def _said_by(cmd):
+    try:
+        return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=8).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def _capabilities():
+    """What the desktop's notifications can do. Empty if it doesn't say."""
+    ask = next((a for a in _ASK if shutil.which(a[0])), None)
+    return re.findall(r"['\"]([\w-]+)['\"]", _said_by(ask)) if ask else []
+
+
 def buttons_work():
     """Would desktop_notify's action show as a button?"""
     if not sys.platform.startswith("linux") or not shutil.which("notify-send"):
         return False
-    asks = [("notify-send", "--help"), next((a for a in _ASK if shutil.which(a[0])), None)]
-    if not asks[1]:
-        return False
-    try:
-        help_, can = (
-            subprocess.run(a, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=8).stdout for a in asks
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return "--action" in help_ and re.search(r"['\"]actions['\"]", can) is not None
+    return "actions" in _capabilities() and "--action" in _said_by(("notify-send", "--help"))
 
 
-def desktop_notify(text, title="oncord", action=None):
-    """Doesn't wait. action: (label, function) for a button, on Linux only."""
-    plain = re.sub(r"[*`]", "", text)
+def _notify_send(title, text, *options):
+    """Most desktops read <b> and links in the text, and what others wrote is never that."""
+    if re.search("[<&]", text):
+        can = _capabilities()
+        text = html.escape(text, quote=False) if "body-markup" in can or not can else text
+    return ["notify-send", "-a", "oncord", *options, "--", title, text]
+
+
+def desktop_notify(text, title="oncord", action=None, seconds=0):
+    """Doesn't wait. action: (label, function) for a button, on Linux only. seconds: also only there, 0 for the
+    desktop's own time."""
+    title, plain = settled(title), settled(re.sub(r"[*`]", "", text))
     if action and os.name != "nt" and shutil.which("notify-send"):
         threading.Thread(
             target=_notify_send_action, args=(title, plain, action), daemon=True, name="oncord-notify"
@@ -110,18 +125,27 @@ def desktop_notify(text, title="oncord", action=None):
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
         elif shutil.which("notify-send"):
-            _start_quietly(["notify-send", "-a", "oncord", title, plain])
+            stay = ["-t", str(int(seconds * 1000))] if seconds else []
+
+            def show():
+                _start_quietly(_notify_send(title, plain, *stay))
+
+            if re.search("[<&]", plain):  # it asks the desktop first, which can take a while
+                threading.Thread(target=show, daemon=True, name="oncord-notify").start()
+            else:
+                show()
         elif shutil.which("osascript"):
-            # passed as arguments, never put into the script
+            # passed as arguments, never put into the script. After a first one without a "-", none counts as an option
             _start_quietly(
                 [
                     "osascript",
                     "-e",
-                    "on run {body, heading}",
+                    "on run {first, body, heading}",
                     "-e",
                     "display notification body with title heading",
                     "-e",
                     "end run",
+                    "oncord",
                     plain,
                     title,
                 ]
@@ -148,7 +172,7 @@ def _notify_send_action(title, plain, action):
     label, run = action
     try:
         p = subprocess.Popen(
-            ["notify-send", "-a", "oncord", "--wait", "--action", f"go={label}", title, plain],
+            _notify_send(title, plain, "--wait", "--action", f"go={label}"),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -167,7 +191,7 @@ def _notify_send_action(title, plain, action):
             return
     except OSError:
         pass
-    _start_quietly(["notify-send", "-a", "oncord", title, plain])
+    _start_quietly(_notify_send(title, plain))
 
 
 def copy_text(text):
@@ -194,6 +218,69 @@ def copy_text(text):
     except Exception as e:
         log_line(f"clipboard: {type(e).__name__}")
     return False
+
+
+def paste_text(most):
+    """What is in the clipboard, at most that many letters: "" if it's no text, None if it can't be read. Linux needs
+    wl-paste, xclip or xsel."""
+    try:
+        if sys.platform == "win32":
+            return _paste_windows(most)
+        if sys.platform == "darwin":
+            cmds = [["pbpaste"]]
+        else:
+            cmds = []
+            if os.environ.get("WAYLAND_DISPLAY"):
+                cmds.append(["wl-paste", "--no-newline", "--type", "text"])
+            if os.environ.get("DISPLAY"):
+                cmds += [["xclip", "-selection", "clipboard", "-o"], ["xsel", "--clipboard", "--output"]]
+        found = None
+        for cmd in cmds:
+            if not shutil.which(cmd[0]):
+                continue
+            quiet = subprocess.DEVNULL
+            with subprocess.Popen(cmd, stdin=quiet, stdout=subprocess.PIPE, stderr=quiet) as p:
+                end = threading.Timer(5, p.kill)
+                end.start()
+                try:
+                    found = p.stdout.read(most * 4).decode("utf-8", "replace")[:most]
+                finally:
+                    end.cancel()
+                    p.kill()  # it may have much more
+            if found:
+                return found
+        return found
+    except Exception as e:
+        log_line(f"clipboard: {type(e).__name__}")
+    return None
+
+
+def _paste_windows(most):
+    import ctypes
+    from ctypes import wintypes
+
+    u, k = ctypes.WinDLL("user32", use_last_error=True), ctypes.WinDLL("kernel32", use_last_error=True)
+    u.GetClipboardData.restype = wintypes.HANDLE
+    u.GetClipboardData.argtypes = [wintypes.UINT]
+    k.GlobalLock.restype = ctypes.c_void_p
+    k.GlobalLock.argtypes = [wintypes.HGLOBAL]
+    k.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+    k.GlobalSize.restype = ctypes.c_size_t
+    k.GlobalSize.argtypes = [wintypes.HGLOBAL]
+    if not u.OpenClipboard(None):
+        return None
+    try:
+        h = u.GetClipboardData(13)  # CF_UNICODETEXT; the clipboard keeps it
+        p = k.GlobalLock(h) if h else None
+        if not p:
+            return ""
+        try:
+            raw = ctypes.string_at(p, min(k.GlobalSize(h), most * 2))
+        finally:
+            k.GlobalUnlock(h)
+        return raw.decode("utf-16-le", "replace").partition("\0")[0]
+    finally:
+        u.CloseClipboard()
 
 
 def _copy_windows(text):

@@ -69,4 +69,92 @@ int main(void) {
 """
 )
 out = run(CODE)
-print("InAppNotices native: no compiler, skipped" if out is None else out.strip())
+print("SKIPPED: no C compiler" if out is None else out.strip())
+
+PLACE = (
+    r"""#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define IAN_SHOWN 3
+#define IAN_KEEP 16
+#define IAN_FRESH_MS 1500
+enum { SIDEBAR_VIEW, PAGE_VIEW };
+enum { IAN_FREE, IAN_OURS, IAN_COVERED };
+struct ian_notice { const char *title, *body; long long since; int ms; };
+static struct ian_notice ian_q[IAN_KEEP];
+static int ian_n, ian_place, ian_gave_up, ov_quiet, on = 1, said, asked[2];
+static long long ian_settings_at, ian_ran_at, clock_ = 1000;
+static void *(*page_over)(void *), *orig_page_scroll;
+static void *over(void *box) { return box; }
+static int getpid(void) { return 7; }
+static int ian_on(void) { return on; }
+static long long oncord_now_ms(void) { return clock_; }
+static void ian_say_active(int pid) { said = pid; }
+static void rd_redraw(int slot) { asked[slot]++; }
+"""
+    + "\n".join(function(src, f) for f in ("ian_go", "ian_run", "ian_expire", "ian_ask_settings", "ian_settings_cb"))
+    + r"""
+static void add(long long since) { ian_q[ian_n++] = (struct ian_notice){"t", "b", since, 5000}; }
+int main(void) {
+    page_over = over, orig_page_scroll = &on;
+    ian_ask_settings(1);
+    assert(!asked[SIDEBAR_VIEW]);
+    add(clock_);
+    ian_run(clock_);
+    ian_ask_settings(0);   // Settings may be open behind a window that was minimised
+    assert(asked[SIDEBAR_VIEW] == 1 && !asked[PAGE_VIEW]);
+    clock_ += 1000;
+    ian_settings_cb(0);    // one of Discord's pages, after a second of its five
+    assert(ian_place == IAN_COVERED && said == -7);
+    for (int k = 0; k < 60; k++) {
+        clock_ += 500;
+        ian_settings_cb(0);
+        assert(!ian_expire(clock_));
+    }
+    assert(clock_ - ian_q[0].since == 1000);
+    ian_settings_cb(1);    // oncord's page: the time runs, and the page is drawn again
+    assert(ian_place == IAN_OURS && said == 7);
+    ian_ask_settings(1);
+    assert(asked[PAGE_VIEW] == 1);
+    for (int k = 0; k < 7; k++) {
+        clock_ += 500;
+        ian_settings_cb(1);
+        assert(!ian_expire(clock_));
+    }
+    clock_ += 500;
+    assert(ian_expire(clock_) && !ian_n);
+    ian_settings_cb(0);
+    for (int k = 0; k < 10; k++) add(0);
+    ian_q[9].title = "newest";
+    clock_ += IAN_FRESH_MS;
+    ian_expire(clock_);
+    assert(ian_place == IAN_COVERED);
+    clock_ += 1;           // nothing drew them any more: closed
+    ian_expire(clock_);
+    assert(ian_place == IAN_FREE && said == 7 && ian_n == IAN_SHOWN && !strcmp(ian_q[2].title, "newest"));
+    page_over = NULL;      // a Phoenix whose page can't show them
+    ian_settings_cb(1);
+    assert(ian_place == IAN_COVERED);
+    on = 0;
+    ian_settings_cb(1);
+    assert(ian_place == IAN_FREE && said == 7);
+    on = 1, ian_n = 0;     // while the user chooses a part of Discord the time stops, too
+    add(clock_);
+    clock_ += 1000;
+    ian_run(clock_);
+    ov_quiet = 1;
+    clock_ += 60000;
+    assert(!ian_expire(clock_) && ian_place == IAN_FREE && said == 7);
+    ov_quiet = 0;
+    clock_ += 3900;
+    assert(!ian_expire(clock_) && ian_n == 1);
+    clock_ += 100;
+    assert(ian_expire(clock_) && !ian_n);
+    puts("InAppNotices in Settings ok");
+    return 0;
+}
+"""
+)
+out = run(PLACE)
+print("SKIPPED: no C compiler" if out is None else out.strip())

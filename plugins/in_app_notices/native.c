@@ -2,14 +2,20 @@
 // Parts are based on Sunbird's notices.rs (github.com/sunbird-tools/sunbird), by the Sunbird
 // contributors, EUPL-1.2, shared here under GPL-3.0. Changed for oncord, December 2026.
 // oncord's notices as banners in the bottom-right corner of Discord's window. The proxy appends
-// "title<TAB>body" lines to native-notices.txt; those from before the start don't count.
+// "title<TAB>body" lines to native-notices.txt, with a third part for how many seconds it stays; those
+// from before the start don't count.
 
 // Signed in, the banners go at the end of the workspace's overlay list (OVERLAYS); signed out, on
-// the sign-in screen (AUTH_PAGE). They're plain divs, so they take no clicks. While one counts down
-// the workspace is notified each frame.
+// the sign-in screen (AUTH_PAGE). They're plain divs, so they take no clicks. While a short one counts
+// down the workspace is notified each frame, for a long one at each tick.
 
-// native-notices-active gets this Phoenix's pid the first time either hook runs, 0 if we gave up:
-// the proxy then uses system notifications.
+// Settings cover the workspace. On oncord's page the banners go into the page (page_over). On
+// Discord's own the time of those that are there stops, and the proxy uses system notifications.
+// It stops as well, and no banner shows, while the user chooses a part of Discord (ov_quiet).
+
+// native-notices-active gets this Phoenix's pid the first time either hook runs, its negative while
+// one of Discord's Settings pages is open, 0 if we gave up: the proxy then uses system notifications.
+// "seconds" after it says that the third part is known: the proxy is newer than us after an update.
 
 #include "native.addr.h"
 #include "../../preload/native/redraw.h"
@@ -19,6 +25,10 @@
 
 #define IAN_NAME "InAppNotices"
 #define IAN_DURATION_MS 5000
+#define IAN_LONG_TEXT 40   // characters; a longer text stays longer
+#define IAN_CHAR_MS 60
+#define IAN_MOST_MS 15000
+#define IAN_SMOOTH_MS IAN_MOST_MS   // up to this the bar moves with every frame
 #define IAN_SHOWN 3
 #define IAN_KEEP 16
 #define IAN_WIDTH 360.0f
@@ -36,6 +46,8 @@
 #define IAN_S_DIRECTION 0x278      // u8: 1 column
 #define IAN_S_INSET 0x1c8          // 4 x Option<Length>: top, right, bottom, left
 #define IAN_S_SIZE 0x1e8           // width, height
+#define IAN_S_MIN_SIZE 0x1f8
+#define IAN_S_SHRINK 0xf8          // Option<f32>
 #define IAN_S_PADDING 0x198        // top, right, bottom, left
 #define IAN_S_GAP 0x1b8            // 2 x Option<DefiniteLength>
 #define IAN_S_BORDER 0x110         // 4 x Option<AbsoluteLength>
@@ -55,9 +67,21 @@ static long long ian_next_poll;
 struct ian_notice {
     const char *title, *body;
     long long since;
+    int ms;   // how long it stays
 };
 static struct ian_notice ian_q[IAN_KEEP];
 static int ian_n;
+
+// What covers the workspace. Settings don't say when they close: each tick asks their sidebar to draw
+// again, and they are closed once it doesn't.
+enum {
+    IAN_FREE,
+    IAN_OURS,     // oncord's page
+    IAN_COVERED   // one of Discord's
+};
+#define IAN_FRESH_MS 1500
+static int ian_place;
+static long long ian_settings_at, ian_ran_at;
 
 static uint32_t ian_bits(float f) {
     uint32_t u;
@@ -70,12 +94,20 @@ static void ian_add(const char *line, size_t n) {
     if (tab && tab >= line + n) tab = NULL;
     size_t tn = tab ? (size_t)(tab - line) : n;
     // interned: Phoenix may keep a text it drew (its layout caches)
-    const char *title = intern(line, tn).p, *body = intern(tab ? tab + 1 : "", tab ? n - tn - 1 : 0).p;
+    const char *text = tab ? tab + 1 : "", *end = strchr(text, '\t');
+    size_t bn = !tab ? 0 : end && end < line + n ? (size_t)(end - text)
+                                                 : n - tn - 1;
+    int s = tab && end && end < line + n ? atoi(end + 1) : 0;
+    long long ms = IAN_DURATION_MS;
+    if (s > 0) ms = s > 3600 ? 3600000 : s * 1000LL;
+    else if (tn + bn > IAN_LONG_TEXT) ms += (long long)(tn + bn - IAN_LONG_TEXT) * IAN_CHAR_MS;
+    if (s <= 0 && ms > IAN_MOST_MS) ms = IAN_MOST_MS;
+    const char *title = intern(line, tn).p, *body = intern(text, bn).p;
     if (ian_n == IAN_KEEP) {
         memmove(ian_q, ian_q + 1, sizeof *ian_q * (IAN_KEEP - 1));
         ian_n--;
     }
-    ian_q[ian_n++] = (struct ian_notice){title, body, 0};
+    ian_q[ian_n++] = (struct ian_notice){title, body, 0, (int)ms};
     LOG("InAppNotices: %s\n", title);
 }
 
@@ -122,20 +154,61 @@ static int ian_gave_up;
 static void ian_say_active(int pid) {
     FILE *f = fopen(ian_active_path, "w");
     if (f) {
-        fprintf(f, "%d\n", pid);
+        fprintf(f, "%d seconds\n", pid);   // this version takes the third part of a line
         fclose(f);
     }
 }
 
+static void ian_go(int place) {
+    if (place == ian_place) return;
+    if (!ian_gave_up && (place == IAN_COVERED || ian_place == IAN_COVERED))
+        ian_say_active(place == IAN_COVERED ? -(int)getpid() : (int)getpid());
+    if (ian_place == IAN_COVERED && ian_n > IAN_SHOWN) {   // no stack of old ones when Settings close
+        memmove(ian_q, ian_q + ian_n - IAN_SHOWN, sizeof *ian_q * IAN_SHOWN);
+        ian_n = IAN_SHOWN;
+    }
+    ian_place = place;
+}
+
+// Before anything looks at the time
+static void ian_run(long long now) {
+    if ((ian_place == IAN_COVERED || ov_quiet) && ian_ran_at)
+        for (int i = 0; i < ian_n; i++)
+            if (ian_q[i].since) ian_q[i].since += now - ian_ran_at;
+    ian_ran_at = now;
+    if (ian_place != IAN_FREE && now - ian_settings_at > IAN_FRESH_MS) ian_go(IAN_FREE);
+}
+
 static int ian_expire(long long now) {
     int gone = 0;
+    ian_run(now);
     for (int i = 0; i < ian_n;)
-        if (ian_q[i].since && now - ian_q[i].since >= IAN_DURATION_MS) {
+        if (ian_q[i].since && now - ian_q[i].since >= ian_q[i].ms) {
             memmove(ian_q + i, ian_q + i + 1, sizeof *ian_q * (size_t)(ian_n - i - 1));
             ian_n--;
             gone = 1;
         } else i++;
     return gone;
+}
+
+// Is one showing whose bar only moves with the tick?
+static int ian_slow(void) {
+    for (int i = 0; i < ian_n; i++)
+        if (ian_q[i].since && ian_q[i].ms > IAN_SMOOTH_MS) return 1;
+    return 0;
+}
+static int ian_smooth(void) {
+    for (int i = 0; i < ian_n; i++)
+        if (ian_q[i].since && ian_q[i].ms <= IAN_SMOOTH_MS) return 1;
+    return 0;
+}
+
+// The views of Settings: only they draw what they show again. With a notice also when Settings seem
+// closed, as a minimised window draws nothing.
+static void ian_ask_settings(int changed) {
+    if (ian_place == IAN_FREE && !ian_n) return;
+    rd_redraw(SIDEBAR_VIEW);
+    if (ian_place == IAN_OURS && changed) rd_redraw(PAGE_VIEW);
 }
 
 #if NATIVE_WINDOWS
@@ -152,7 +225,8 @@ static void __attribute__((ms_abi)) ian_tick(HWND_ h, uint32_t msg, uintptr_t id
         ian_n = 0;
         changed = 1;
     }
-    if (changed) EnumThreadWindows(GetCurrentThreadId(), palette_redraw_window, 0);
+    ian_ask_settings(changed || ian_slow());
+    if (changed || ian_slow()) EnumThreadWindows(GetCurrentThreadId(), palette_redraw_window, 0);
 }
 #endif
 
@@ -355,7 +429,7 @@ static int ian_frame(long long now) {
 }
 
 static float ian_left(const struct ian_notice *q, long long now) {
-    float left = 1.0f - (float)(now - q->since) / IAN_DURATION_MS;
+    float left = 1.0f - (float)(now - q->since) / q->ms;
     return left < 0 ? 0 : left;
 }
 
@@ -379,6 +453,8 @@ static int ian_vec_push(struct ov_vec *v, const void *any) {
 
 static void ian_draw(struct ov_vec *v, void **cx) {
     long long now = oncord_now_ms();
+    ian_run(now);
+    if (ian_place != IAN_FREE || ov_quiet) return;
     int first = ian_frame(now);
     if (first < 0) return;
     uint32_t rgba[IAN_NCOLOURS];
@@ -399,7 +475,7 @@ static void ian_draw(struct ov_vec *v, void **cx) {
         return;
     }
     // another frame soon, for the bar and to go on time (cx is the workspace's Context)
-    if (ian_b->fn[IAN_APP_NOTIFY].addr && cx && *cx)
+    if (ian_smooth() && ian_b->fn[IAN_APP_NOTIFY].addr && cx && *cx)
         ((ian_notify_fn)NATIVE_AT(ian_b, IAN_APP_NOTIFY))(*cx, ((uint32_t *)cx)[2], ((uint32_t *)cx)[3]);
 }
 
@@ -409,6 +485,7 @@ static void ian_draw(struct ov_vec *v, void **cx) {
 
 typedef uint8_t *(*ian_node_style_fn)(void **node);
 static int ian_nodes;
+static void *ian_app;
 
 static uint8_t *ian_nstyle(void **node) {
     return ((ian_node_style_fn)NATIVE_AT(ian_b, IAN_NODE_STYLE))(node);
@@ -453,7 +530,41 @@ static void *ian_nbanners(const uint8_t *theme) {
 }
 
 static void ian_started(void);
+
+static void ian_settings_cb(int ours) {
+    if (!ian_on()) return ian_go(IAN_FREE);
+    ian_settings_at = oncord_now_ms();
+    ian_run(ian_settings_at);
+    ian_go(ours && page_over && orig_page_scroll ? IAN_OURS : IAN_COVERED);
+}
+
+// Around the page's box, as what is inside scrolls. Also without banners: the box forgets how far it
+// is scrolled when what is around it changes.
+static void *ian_page_cb(void *box) {
+    ian_settings_cb(1);
+    uint8_t *theme = NULL;
+    if (ian_app && ian_b->fn[IAN_THEME].addr) theme = ((uint8_t *(*)(void *))NATIVE_AT(ian_b, IAN_THEME))(ian_app);
+    void *stack = ian_gave_up ? NULL : ian_nbanners(theme);
+    if (stack && ian_smooth()) rd_redraw(PAGE_VIEW);
+    void *around = ((node0_fn)at(NODE_NEW))();
+    uint8_t *s = ian_nstyle(&around);
+    uint32_t some = 1;
+    float one = 1;
+    ian_u8(s, IAN_S_DISPLAY, 1);
+    ian_u8(s, IAN_S_DIRECTION, 1);
+    for (int k = 0; k < 2; k++) {
+        ian_len(s, IAN_S_SIZE + 8 * k, IAN_FRACTION(1));
+        ian_len(s, IAN_S_MIN_SIZE + 8 * k, IAN_PX(0));   // it shrinks to what the title leaves
+    }
+    ian_put(s + IAN_S_SHRINK, &some, 4);
+    ian_put(s + IAN_S_SHRINK + 4, &one, 4);
+    node2_fn add = (node2_fn)at(NODE_ADD);
+    around = add(around, box);
+    return stack ? add(around, stack) : around;
+}
+
 static void *ian_auth_cb(void *root, void *theme) {
+    ov_quiet = 0;
     ian_started();
     void *stack = ian_nbanners(theme);
     return stack ? ((node2_fn)at(NODE_ADD))(root, stack) : root;
@@ -470,7 +581,8 @@ static void ian_rd_tick(void) {
         ian_n = 0;
         changed = 1;
     }
-    if (changed) rd_redraw(IAN_VIEW);
+    ian_ask_settings(changed || ian_slow());
+    if (changed || ian_slow()) rd_redraw(IAN_VIEW);
 }
 #endif
 
@@ -491,7 +603,7 @@ static void ian_started(void) {
 static void ian_list_cb(struct ov_vec *v, void *window, void **cx) {
     (void)window;
     ian_started();
-    if (cx) rd_view(IAN_VIEW, cx);
+    if (cx) rd_view(IAN_VIEW, cx), ian_app = *cx;
     if (!ian_gave_up) ian_draw(v, cx);
 }
 
@@ -516,14 +628,16 @@ static void ian_install(const struct native_build *b) {
     LOG("InAppNotices: hooked the overlays, reading %s\n", ian_path);
 #if NATIVE_MAC
     static const int need[] = {NODE_NEW, NODE_ADD, TRANSLATE};
-    ian_nodes = b->fn[IAN_AUTH_PAGE].addr && b->fn[IAN_NODE_STYLE].addr && b->fn[IAN_NTEXT_STYLE].addr &&
+    ian_nodes = b->fn[IAN_NODE_STYLE].addr && b->fn[IAN_NTEXT_STYLE].addr &&
         b->fn[IAN_NTEXT_COLOR].addr && b->fn[IAN_NTEXT_SET].addr;
 #else
     static const int need[] = {NODE_NEW, NODE_ADD, TEXT_STYLE, TEXT_COLOR, TEXT_SET, TRANSLATE};
-    ian_nodes = b->fn[IAN_AUTH_PAGE].addr && b->fn[IAN_NODE_STYLE].addr;
+    ian_nodes = b->fn[IAN_NODE_STYLE].addr != 0;
 #endif
     for (size_t i = 0; ian_nodes && i < sizeof need / sizeof *need; i++) ian_nodes = fits(B, need[i]);
-    int auth = ian_nodes && !ov_on_auth(b, IAN_AUTH_PAGE, ian_auth_cb);
+    settings_seen = ian_settings_cb;
+    if (ian_nodes) page_over = ian_page_cb;
+    int auth = ian_nodes && b->fn[IAN_AUTH_PAGE].addr && !ov_on_auth(b, IAN_AUTH_PAGE, ian_auth_cb);
     LOG("InAppNotices: %s\n", auth ? "hooked the sign-in screen" : "no banners on the sign-in screen");
 }
 

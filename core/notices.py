@@ -6,6 +6,7 @@ import threading
 import time
 from datetime import datetime
 
+import discord_api
 import discord_users
 import oncord_guilds
 import oncord_native
@@ -16,19 +17,31 @@ import settings_store
 import updater
 from desktop import buttons_work, desktop_notify
 from logs import log
+from plugin_tools import Budget
 
 DESKTOP_ALERTS = paths.background_work()
 
 
-def show_notice(title, body="", in_app_only=False, wait=0.0):
+def show_notice(title, body="", in_app_only=False, wait=0.0, seconds=0):
     """A banner in Discord, else a desktop notification. True if shown. wait: seconds to give a Phoenix that is still
-    starting."""
-    if plugin_loader.is_on("InAppNotices") and oncord_native.notice(title, body, wait=wait):
+    starting. seconds: how long it stays, 0 for the usual time."""
+    in_app = plugin_loader.is_on("InAppNotices")
+    if in_app and oncord_native.notice(title, body, wait=wait, seconds=seconds):
         log.info("in-app notice shown")
         return True
     if in_app_only:
         return False
-    return desktop_notify(body or title, title=title if body else "oncord")
+    if desktop_notify(body or title, title=title if body else "oncord", seconds=seconds):
+        return True
+    # no desktop notifications here: it waits until Settings close
+    return in_app and oncord_native.notice(title, body, seconds=seconds, covered=True)
+
+
+def later(title, body, wait=30.0):
+    """At oncord's start, when Discord can't show it yet."""
+    threading.Thread(
+        target=show_notice, args=(title, body), kwargs={"wait": wait, "seconds": 20}, daemon=True, name="oncord-notice"
+    ).start()
 
 
 # plugins write chat formatting, but a notice is plain text
@@ -59,9 +72,9 @@ def _named(m):
 
 
 def _clock(m):
-    if m.group(2) == "R":
-        return _from_now(round(int(m.group(1)) - time.time()))
     try:
+        if m.group(2) == "R":
+            return _from_now(round(int(m.group(1)) - time.time()))
         return _CLOCKS[m.group(2) or "f"].format(datetime.fromtimestamp(int(m.group(1))))
     except (ValueError, OverflowError, OSError):
         return m.group()
@@ -87,12 +100,52 @@ def listed(names, most=None):
     return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
 
-def notify(text, button=None, otherwise=""):
+# A plugin's notices can be about what others do, who may do it a hundred times a minute. The answer to a click always
+# comes, and what is too much becomes one notice
+MOST, WHILE = 5, 30.0  # notices of one plugin, seconds
+_room = {}  # plugin -> Budget
+_too_much = {}  # plugin -> [how many, the latest title, its text]
+_room_lock = threading.Lock()
+
+
+def _has_room(title, body):
+    """False: it comes later, with the others."""
+    plugin = discord_api.calling_plugin()
+    if plugin is None or discord_api.user_triggered():
+        return True
+    with _room_lock:
+        if plugin not in _too_much and _room.setdefault(plugin, Budget(MOST, WHILE)).take():
+            return True
+        left = _too_much.get(plugin)
+        if left is None:
+            left = _too_much[plugin] = [0, "", ""]
+            timer = threading.Timer(WHILE, _show_rest, (plugin,))
+            timer.daemon = True
+            timer.start()
+        left[:] = left[0] + 1, title, body
+    return False
+
+
+def _show_rest(plugin):
+    with _room_lock:
+        count, title, body = _too_much.pop(plugin)
+    if plugin_loader.is_on(plugin):
+        more = f"{count} more notices like this. The latest: " if count > 1 else ""
+        show_notice(title, more + body)
+
+
+def notice(title, body=""):
+    """A plugin's, with a title of its own."""
+    return show_notice(title, body) if _has_room(title, body) else True
+
+
+def notify(text, button=None, otherwise="", seconds=0):
     """button: (label, function). Only a desktop notification can have one, so it is one even with InAppNotices.
-    otherwise: added to the text where buttons don't work."""
+    otherwise: added to the text where buttons don't work. seconds: how long a banner stays, 0 for the usual time."""
     if button and DESKTOP_ALERTS and buttons_work():
         return desktop_notify(plain(text), action=button)
-    return show_notice("oncord", plain(f"{text} {otherwise}"))
+    text = plain(f"{text} {otherwise}")
+    return show_notice("oncord", text, seconds=seconds) if _has_room("oncord", text) else True
 
 
 _loaded = {"done": False}

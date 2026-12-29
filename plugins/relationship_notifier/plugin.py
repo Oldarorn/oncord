@@ -14,6 +14,7 @@ import time
 import oncord_guilds
 from logs import log, what
 from oncord_api import (
+    Recent,
     config,
     connection_data,
     define_settings,
@@ -64,13 +65,24 @@ SETTINGS = define_settings(
             "description": "Reports groups you were removed from",
             "default": True,
         },
+        "seconds": {
+            "type": "select",
+            "label": "How long it shows",
+            "description": "How long each message stays on the screen",
+            "default": 20,
+            "options": [(10, "10 seconds"), (20, "20 seconds"), (60, "1 minute"), (300, "5 minutes")],
+        },
     },
 )
 
 FRIEND, INCOMING = 1, 3
 NAMED_MEMBERS = 4  # people
 
-names = {}  # user id -> unique username (every user we've seen)
+names = Recent(100_000)  # user id -> unique username (every user we've seen)
+
+
+def tell(text):
+    notify(text, seconds=SETTINGS.store.seconds)
 
 
 class Lists:
@@ -90,7 +102,7 @@ def lists():
     return connection_data(Lists)
 
 
-mine = {}  # ids you removed yourself -> time
+mine = Recent(1000)  # ids you removed yourself -> time
 SELF = [
     re.compile(r"^/users/@me/relationships/(\d+)$"),
     re.compile(r"^/users/@me/guilds/(\d+)$"),
@@ -232,7 +244,7 @@ def on_ready(data):
 
     if old and SETTINGS.store.offlineRemovals:
         for text in lost_since(old):
-            notify(text)
+            tell(text)
     save()
 
 
@@ -270,10 +282,10 @@ def removed_relationship(uid, rtype):
         user, _status, _ = find_user(uid)
         learn(user)
         if uid in names:
-            notify(text.format(names[uid]))
+            tell(text.format(names[uid]))
 
     if uid in names:
-        notify(text.format(names[uid]))
+        tell(text.format(names[uid]))
     else:
         threading.Thread(target=keeping(ask_name), daemon=True, name="oncord-relationshipnotifier").start()
 
@@ -318,7 +330,7 @@ def on_dispatch(event, data):
         mine_too = by_me(gid)
         save()
         if name and not mine_too and SETTINGS.store.servers:
-            notify(f"You're out of the server {name} (kicked, banned or it was deleted).")
+            tell(f"You're out of the server {name} (kicked, banned or it was deleted).")
     elif event in ("CHANNEL_CREATE", "CHANNEL_UPDATE") and data.get("type") == 3 and data.get("id"):
         here.groups[str(data["id"])] = group_name(data)
         save()
@@ -328,5 +340,5 @@ def on_dispatch(event, data):
         mine_too = by_me(cid)
         save()
         if name is not None and not mine_too and SETTINGS.store.groups:
-            notify(f"Someone took you out of the group DM {name}.")
+            tell(f"Someone took you out of the group DM {name}.")
     return False

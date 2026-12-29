@@ -35,7 +35,7 @@ def test_in_app_notices():
     assert not oncord.DESKTOP_ALERTS, "tests must never show real notifications by default"
 
     shown = []  # desktop notifications land here instead of the screen
-    notices.desktop_notify = lambda text, title="oncord", action=None: shown.append((text, title, action)) or True
+    notices.desktop_notify = lambda text, title="oncord", action=None, **_: shown.append((text, title, action)) or True
     oncord.restart_discord = lambda: None
     P = {p.NAME: p for p in oncord.PLUGINS}
 
@@ -50,7 +50,7 @@ def test_in_app_notices():
         if pid is None:
             remove(oncord_native.NOTICES_ACTIVE, missing_ok=True)
         else:
-            oncord_native.NOTICES_ACTIVE.write_text(f"{pid}\n")
+            oncord_native.NOTICES_ACTIVE.write_text(f"{pid} seconds\n")
 
     def reset():
         shown.clear()
@@ -69,12 +69,18 @@ def test_in_app_notices():
     assert oncord_native.notice("oncord", "one\ttwo\nthree")
     assert oncord_native.notice("title only")
     assert lines() == ["oncord\tone two three", "title only\t"], lines()
+    assert oncord_native.notice("stays", "a\tb", seconds=20) and lines()[-1] == "stays\ta b\t20"
+    oncord_native.NOTICES_ACTIVE.write_text(f"{os.getpid()}\n")  # an older oncord's, until Discord restarts
+    assert oncord_native.notice("old", "a", seconds=20) and lines()[-1] == "old\ta", "it would show the 20"
+    phoenix(os.getpid())
     reset()
     assert oncord_native.notice("t", "x" * 5000)
     body = lines()[0].split("\t")[1]
     assert len(body) == oncord_native.NOTICE_CHARS and body.endswith("\u2026"), "a banner, not a page"
     phoenix(0)
     assert not oncord_native.notices_active() and not oncord_native.notice("x")
+    phoenix(-os.getpid())  # one of Discord's Settings pages covers them
+    assert oncord_native.notices_covered() and not oncord_native.notices_active() and not oncord_native.notice("x")
     phoenix(2**22 + 12345)  # a pid no process has
     assert not oncord_native.notices_active()
     # the C side reads it from the start then
@@ -109,6 +115,17 @@ def test_in_app_notices():
     assert oncord.show_notice("oncord", "hello") and lines() == [] and shown == [("hello", "oncord", None)]
     oncord.set_plugin("InAppNotices", True)
     reset()
+    phoenix(-os.getpid())
+    assert oncord.show_notice("oncord", "hello") and lines() == [] and shown == [("hello", "oncord", None)]
+    assert not oncord.show_notice("oncord", "hello", in_app_only=True) and lines() == []
+    desktop, notices.desktop_notify = notices.desktop_notify, lambda *_, **__: False
+    assert oncord.show_notice("oncord", "hello") and lines() == ["oncord\thello"], "kept until Settings close"
+    oncord.set_plugin("InAppNotices", False)
+    assert not oncord.show_notice("oncord", "off")
+    oncord.set_plugin("InAppNotices", True)
+    notices.desktop_notify = desktop
+    reset()
+    phoenix(os.getpid())
     assert oncord_api.notice("MyPlugin", "did a thing") and lines() == ["MyPlugin\tdid a thing"] and shown == []
     print("show_notice ok")
 
@@ -117,6 +134,8 @@ def test_in_app_notices():
     assert lines() == ["oncord\tAddAttachments: added a.png"] and shown == [], (lines(), shown)
     oncord.updater.hooks["notify"]("oncord v9 is installed. Restart Discord to use it.")
     assert lines()[-1] == "oncord\toncord v9 is installed. Restart Discord to use it."
+    oncord_api.notify("**Bea** unfriended you.", seconds=60)
+    assert lines()[-1] == "oncord\tBea unfriended you.\t60"
     reset()
     phoenix(None)
     oncord_api.notify("**X** happened")
@@ -189,7 +208,7 @@ def test_sign_in_checks():
     parts = src[src.index("static uint8_t *ian_nstyle(") : src.index("static void *ian_nbanners(")]
     used = set(re.findall(r"NATIVE_AT\(ian_b, (IAN_\w+)\)", parts))
     assert {"IAN_NODE_STYLE", "IAN_NTEXT_STYLE", "IAN_NTEXT_COLOR", "IAN_NTEXT_SET"} <= used, used
-    blocks = re.findall(r"ian_nodes = (b->fn\[IAN_AUTH_PAGE\][^;]*);", src)
+    blocks = re.findall(r"ian_nodes = (b->fn\[IAN_NODE_STYLE\][^;]*);", src)
     assert len(blocks) == 2, "one check for macOS, one for the others"
     for os_block in blocks:
         checked = set(re.findall(r"b->fn\[(IAN_\w+)\]\.addr", os_block))

@@ -17,7 +17,7 @@ def test_parity_relationship_notifier():
     turn_on(RN)
 
     settings = ["offlineRemovals", "friends", "friendRequestCancels", "servers", "groups"]
-    assert list(rn.SETTINGS.defs) == settings and all(rn.SETTINGS.get(k) is True for k in settings)
+    assert list(rn.SETTINGS.defs) == [*settings, "seconds"] and all(rn.SETTINGS.get(k) is True for k in settings)
 
     def ready(rels, guilds, groups, users=()):
         notes.clear()
@@ -61,6 +61,15 @@ def test_parity_relationship_notifier():
 
     dispatch("RELATIONSHIP_REMOVE", {"id": "7", "type": 1})
     assert notes == ["bob1987 unfriended you."], notes
+    import oncord_api
+
+    was, asked = oncord_api.hooks["notify"], []
+    oncord_api.hooks["notify"] = lambda text, seconds=0: asked.append((text, seconds))
+    rn.tell("x")
+    set_setting(RN, "seconds", 60)
+    rn.tell("y")
+    assert asked == [("x", 20), ("y", 60)], "long enough to read"
+    oncord_api.hooks["notify"] = was
     dispatch("RELATIONSHIP_REMOVE", {"id": "9", "type": 1})
     assert notes[-1] == "oldie#1234 unfriended you.", notes
     dispatch("RELATIONSHIP_REMOVE", {"id": "10", "type": 3})

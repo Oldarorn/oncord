@@ -160,7 +160,7 @@ static const struct native_build IAN_BUILDS[] = {
         [IAN_OVERLAYS] = START(0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0x48, 0x0a, 0x00, 0x00),   // push rbp, r15, r14, r13, r12, rsi, rdi, rbx; sub rsp, 0xa48
      }},
 #elif NATIVE_MAC
-    // Most are in oneko/native.addr.h and macos/native_builds.h. Here only:
+    // Most are in preload/native/follower.addr.h and macos/native_builds.h. Here only:
     // TEXT_NEW       out in x8, style w0, &text x1, &Location x2; called by 0x105fde974 with style
     //                0xf
     // TEXT_INTO_ANY  out in x8, copies 0x328 bytes

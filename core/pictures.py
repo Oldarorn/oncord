@@ -13,6 +13,7 @@ from oncord_api import CDN, Later, later
 from plugin_tools import Recent, download
 
 LIMIT = 10 * 1024 * 1024
+KEEP_BYTES = 60 * 1024 * 1024  # of one plugin
 RETRY = 300
 TIMEOUT = 8
 
@@ -32,10 +33,8 @@ def image_type(data):
     return None
 
 
-def fetch(url, agent="oncord"):
-    if not url.startswith(("https://", "http://")):
-        raise ValueError("not a web address")  # urllib would open file:// too
-    return download(url, timeout=TIMEOUT, agent=agent, limit=LIMIT + 1)
+def fetch(url):
+    return download(url, timeout=TIMEOUT, limit=LIMIT + 1)
 
 
 def fetch_from_cdn(path):
@@ -94,5 +93,7 @@ class Pictures:
         with self._lock:
             if good:
                 self.kept[key] = data
+                while sum(map(len, self.kept.values())) > KEEP_BYTES:
+                    self.kept.popitem(last=False)
             else:
                 self.failed[key] = time.monotonic() + RETRY

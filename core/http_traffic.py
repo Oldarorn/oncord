@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+import theme_share
 from mitmproxy import http
 
 import clock
@@ -35,6 +36,7 @@ API_RE = re.compile(r"^/api/v\d+")
 # as in preload/core/hosts.h. Other programs can reach the proxy, but nothing else through it
 API_HOSTS = {"discord.com", "ptb.discord.com", "canary.discord.com"}
 CDN_HOST = "cdn.discordapp.com"
+OUR_BADGE = re.compile(r"/badge-icons/[^?]*oncord", re.I)  # Discord's own names are hashes
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 
 # A bug of Phoenix's (2.0.101989, 2.0.102170): its sticker window puts a server icon's whole address where only the
@@ -46,27 +48,6 @@ DOUBLED_ICON = re.compile(
 )
 
 
-_said = {}  # host -> when the log last got why it can't be reached
-
-
-def _not_reached(server):
-    """Phoenix only shows its loading screen then. At most a line a minute for each host."""
-    host, now = (server.address or ("Discord",))[0], time.monotonic()
-    if server.error and now - _said.get(host, -60) >= 60:
-        _said[host] = now
-        log.warning("can't reach %s: %s", host, server.error)
-    # with a note of the error, mitmproxy answers all that Phoenix asks later with it, though you are online again
-    server.error = None
-
-
-def server_connect_error(data):
-    _not_reached(data.server)
-
-
-def tls_failed_server(data):
-    _not_reached(data.conn)
-
-
 def request(flow):
     _send_to_asked_host(flow)
     if gateway.is_gateway(flow):
@@ -76,7 +57,8 @@ def request(flow):
     if req.host not in API_HOSTS:
         if req.host == CDN_HOST:
             _repair_icon(req)
-        ours = req.host == CDN_HOST and req.path.startswith("/oncord/")
+        # Discord never hears of these, also when the plugin is off or has no picture
+        ours = req.host == CDN_HOST and bool(req.path.startswith("/oncord/") or OUR_BADGE.match(req.path))
         if ours and req.path.startswith("/oncord/user/"):
             _menu_picture(flow, req)
             return
@@ -144,11 +126,12 @@ def _keep_home(req):
 
 def _send_to_asked_host(flow):
     """mitmproxy, as a reverse proxy, would send everything to discord.com."""
-    asked = flow.request.host_header
+    req = flow.request
+    asked = req.host_header
     if asked:
-        flow.request.host = asked.split(":")[0].lower()
-        flow.request.port = 443
-        flow.request.scheme = "https"
+        asked = asked.split(":")[0].lower()
+        if (req.host, req.port, req.scheme) != (asked, 443, "https"):
+            req.host, req.port, req.scheme = asked, 443, "https"
 
 
 def _repair_icon(req):
@@ -275,6 +258,7 @@ def _learn_people(flow):
             discord_users.on_answer(path, data)
         if open_channel.MESSAGE_LISTS.match(path):
             open_channel.on_answer(data)
+            theme_share.on_answer(data)
     except Exception:
         log.exception("could not note the people in %s", where(path))
 

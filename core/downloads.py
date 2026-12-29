@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 import paths
+import web
 
 
 def system_folder():
@@ -51,6 +52,9 @@ def safe_name(name):
     stem, dot, ending = name.rpartition(".")
     if len(name) > 150:
         name = f"{stem[: 149 - len(ending)]}.{ending}" if dot and len(ending) < 20 else name[:150]
+    if len(name.encode("utf-8", "replace")) > 240:  # systems count bytes, and letters can have four
+        stem, dot, ending = name.rpartition(".") if dot and len(ending) < 20 else (name, "", "")
+        name = stem.encode("utf-8", "replace")[:150].decode("utf-8", "ignore") + dot + ending
     return name or "file"
 
 
@@ -82,7 +86,7 @@ def mark_from_web(path):
 def save(url, name):
     """Returns its path. OSError if it fails, and nothing is left then."""
     req = urllib.request.Request(url, headers={"user-agent": "oncord"})
-    with urllib.request.urlopen(req, timeout=30) as answer, new_file(folder(), safe_name(name)) as f:
+    with web.open_url(req, 30) as answer, new_file(folder(), safe_name(name)) as f:
         path = Path(f.name)
         try:
             mark_from_web(path)

@@ -12,6 +12,7 @@ from parity_common import P, oncord, oncord_api, tflow, turn_on, tutils
 import http_traffic
 import pictures
 import plugin_loader
+import plugin_tools
 
 PNG = b"\x89PNG\r\n\x1a\nrest"
 
@@ -42,7 +43,8 @@ def stays_free(path, host, answer, prepare):
         start = time.monotonic()
         oncord.request(f)
         oncord.request(again)
-        assert time.monotonic() - start < 0.5 and f.intercepted and f.response is None, path
+        assert time.monotonic() - start < 0.5 and f.intercepted, path
+        assert f.response is None or f.response.status_code == 404, path
         other = flow("/avatars/1/abc.png")
         oncord.request(other)
         assert not other.intercepted
@@ -55,6 +57,17 @@ def stays_free(path, host, answer, prepare):
     return asyncio.run(main())
 
 
+def test_memory_has_an_end():
+    kept, pictures.KEEP_BYTES = pictures.KEEP_BYTES, 3 * len(PNG)
+    try:
+        some = pictures.Pictures(100)
+        for n in range(10):
+            some._get(str(n), lambda _key: PNG)
+        assert list(some.kept) == ["7", "8", "9"], "the newest"
+    finally:
+        pictures.KEEP_BYTES = kept
+
+
 def test_slow_servers_hold_nothing_up():
     decor, usrbg, edit, badges = P["Decor"], P["USRBG"], P["EditUsers"], P["OncordBadges"]
 
@@ -65,7 +78,7 @@ def test_slow_servers_hold_nothing_up():
     assert res.content == PNG and res.headers["content-type"] == "image/png" and times == 1
 
     turn_on("USRBG")
-    usrbg.data["list"] = {"endpoint": "https://x.example", "bucket": "b", "prefix": "", "users": {"7": "e"}}
+    usrbg.data["list"] = {"endpoint": usrbg.SITE, "bucket": "b", "prefix": "", "users": {"7": "e"}}
     path = f"/banners/7/{usrbg.STAND_IN}.gif"
     res, times = stays_free(path, "cdn.discordapp.com", b"GIF89a..", lambda f: setattr(usrbg, "download", f))
     assert res.headers["content-type"] == "image/gif" and times == 1
@@ -74,7 +87,7 @@ def test_slow_servers_hold_nothing_up():
     url = "https://x.example/a.png"
     edit.save({"9": {"avatarUrl": url}})
     path = f"/avatars/9/{edit.fake_hash(url)}.png"
-    res, times = stays_free(path, "cdn.discordapp.com", PNG, lambda f: setattr(pictures, "download", f))
+    res, times = stays_free(path, "cdn.discordapp.com", PNG, lambda f: setattr(edit, "download", f))
     assert res.content == PNG and times == 1
 
     turn_on("OncordBadges")
@@ -119,7 +132,7 @@ def test_failures_are_remembered():
 
 
 def test_only_web_addresses():
-    pictures.download = lambda *a, **k: PNG
+    pictures.download = P["USRBG"].download = plugin_tools.download
     for url in ("file:///etc/passwd", "ftp://x.example/a.png"):
         assert finish(pictures.Pictures(keep=1).answer(url)) is None
         try:
@@ -231,6 +244,7 @@ if __name__ == "__main__":
     test_plugins_get_the_repaired_address()
     test_other_hosts_stay_refused()
     test_slow_servers_hold_nothing_up()
+    test_memory_has_an_end()
     test_failures_are_remembered()
     test_only_web_addresses()
     test_the_next_plugin_still_runs()

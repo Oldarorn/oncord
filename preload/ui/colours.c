@@ -7,9 +7,29 @@ static long editing;   // the setting whose field or picker is open
 static const char *edit_text;
 static void *view_input(const char *id, const char *value, const char *placeholder, void *style);
 static void *view_buttons(void **b, size_t n);
+static void *view_share_theme(void *page, void *style);
 static int next_choice(const char **p, char *value, size_t vn, char *label, size_t ln);
 #ifdef HAVE_THEME_START
 static long palette_token(const char *name, size_t n);   // plugins/quick_css/native.c
+#endif
+#if defined(HAVE_THEME_START) && defined(HAVE_PAINT_QUAD_START)
+static int pictures_can;   // plugins/quick_css/native.picture.c
+static int nitro_on;       // native.parts.c
+static uint32_t parts_fitting(uint32_t rgb);
+static int edit_can;       // native.edit.c
+static void edit_start(void);
+static void *edit_button(void *button);
+#define PICTURES_CAN pictures_can
+#define EDIT_CAN edit_can
+#define EDIT_START() edit_start()
+#define EDIT_BUTTON(b) edit_button(b)
+#define PARTS_CAN nitro_on
+#else
+#define PICTURES_CAN 0
+#define PARTS_CAN 0
+#define EDIT_CAN 0
+#define EDIT_START() ((void)0)
+#define EDIT_BUTTON(b) (b)
 #endif
 
 #define COLOUR_COLUMNS 12
@@ -152,8 +172,8 @@ static long colour_shown(size_t i, const uint32_t *theme) {
 static const char *colour_hint(size_t i, const uint32_t *theme) {
     static const struct {
         const char *text, *behind;
-    } pairs[] = {{"text", "chat"}, {"faded", "chat"}, {"links", "chat"}, {"mentions", "chat"}, {"text", "bar"}, {"text", "panel"}, {"faded", "panel"}, {"faded", "lists"},
-        {"text", "members"}, {"faded", "members"}, {"text", "threads"}, {"faded", "threads"}, {"faded", "channels"}, {"text", "account"}};
+    } pairs[] = {{"text", "chat"}, {"faded", "chat"}, {"links", "chat"}, {"mentions", "chat"}, {"text", "bar"}, {"text", "panel"}, {"faded", "panel"}, {"text", "lists"}, {"faded", "lists"}, {"faded", "bar"}, {"text", "servers"}, {"faded", "servers"}, {"text", "channels"},
+        {"text", "members"}, {"faded", "members"}, {"text", "threads"}, {"faded", "threads"}, {"faded", "channels"}, {"text", "account"}, {"text", "messages"}, {"faded", "messages"}, {"links", "messages"}};
     const struct state_table *t = state_ui();
     const struct setting *s = &t->set[i];
     if (!s->value[0] || strncmp(s->choices, "token=", 6)) return NULL;
@@ -276,7 +296,8 @@ static uint32_t colour_of_part(const char *key, void *style) {
     long i = colours_find(key);
 #ifdef HAVE_THEME_START
     static const char *const BEHIND[][2] = {{"chat", "background-base-lower"}, {"lists", "background-base-lowest"}, {"panel", "background-base-low"}, {"bar", "chat-background-default"},
-        {"servers", "background-base-lowest"}, {"channels", "background-base-lowest"}, {"account", "background-base-low"}};
+        {"servers", "background-base-lowest"}, {"channels", "background-base-lowest"}, {"account", "background-base-low"},
+        {"messages", "background-base-lower"}, {"members", "background-base-lower"}, {"threads", "background-base-lower"}};
     for (size_t k = 0; i < 0 && k < sizeof BEHIND / sizeof *BEHIND; k++) {
         long token = strcmp(BEHIND[k][0], key) ? -1 : palette_token(BEHIND[k][1], strlen(BEHIND[k][1]));
         if (token >= 0) return ((const uint32_t *)style)[token] | 0xff;
@@ -323,24 +344,170 @@ static void *view_colour_choices(long set, const char *head, void *style) {
     return ADD(ADD(GAP(COL(NEW()), 6), view_heading_as(head, SUBHEADING_STYLE, style)), row);
 }
 
-// The colours whose keys do (or don't) start with "gradient"
-static size_t view_colour_rows(void **rows, size_t n, size_t most, int gradient, void *style) {
+// The parts of Discord that can have a look of their own, as in core/colours.py ONLY
+static const struct {
+    const char *key, *name;
+} COLOUR_PARTS[] = {{"servers", "Servers"}, {"channels", "Channels"}, {"account", "You"}, {"messages", "Chat"}, {"members", "Members"}, {"threads", "Threads"}};
+#define NCOLOUR_PARTS (sizeof COLOUR_PARTS / sizeof *COLOUR_PARTS)
+static size_t colour_part = 3;   // the one whose settings are open
+static int colour_part_first;    // on top of the page: the user clicked it in Discord. 2: also when they open the page next
+
+static void colour_part_open(size_t part) {
+    if (part >= NCOLOUR_PARTS) return;
+    colour_part = part;
+    editing = -1;
+    colour_open();
+}
+
+static int colour_is_part(const char *key) {
+    for (size_t k = 0; k < NCOLOUR_PARTS; k++)
+        if (!strcmp(COLOUR_PARTS[k].key, key)) return 1;
+    return 0;
+}
+
+// The colours of the gradient whose keys start with `gradient`, or without it the single colours
+static size_t view_colour_rows(void **rows, size_t n, size_t most, const char *gradient, void *style) {
     const struct state_table *t = state_ui();
-    for (size_t i = 0; i < t->nset && n < most; i++)
-        if (!strcmp(t->set[i].plugin, COLOURS_PART) && !strcmp(t->set[i].type, "color") && (strncmp(t->set[i].key, "gradient", 8) == 0) == gradient)
+    for (size_t i = 0; i < t->nset && n < most; i++) {
+        const char *key = t->set[i].key;
+        if (strcmp(t->set[i].plugin, COLOURS_PART) || strcmp(t->set[i].type, "color")) continue;
+        if (gradient ? !strncmp(key, gradient, strlen(gradient)) : strncmp(key, "gradient", 8) && !strchr(key, ':') && !colour_is_part(key))
             rows[n++] = view_colour_setting(i, style);
+    }
     return n;
 }
 
-static void *view_gradient(void *page, void *style) {
-    long set = colours_find("gradient"), angle = colours_find("gradient_angle"), count = colours_find("gradient_count");
-    if (set < 0) return page;
-    void *sec = ADD(GAP(COL(NEW()), 16), view_colour_choices(set, NULL, style)), *rows[8];
+// before: "" for all of Discord, else "members:" and so on
+static long colours_find_of(const char *before, const char *key) {
+    char all[64];
+    snprintf(all, sizeof all, "%s%s", before, key);
+    return colours_find(all);
+}
+
+static void *view_gradient_settings(void *sec, const char *before, const char *head, void *style) {
+    long set = colours_find_of(before, "gradient"), angle = colours_find_of(before, "gradient_angle"), count = colours_find_of(before, "gradient_count");
+    if (set < 0) return sec;
+    void *rows[8];
+    char key[64];
+    snprintf(key, sizeof key, "%sgradient", before);
+    sec = ADD(sec, view_colour_choices(set, head, style));
     if (angle >= 0) sec = ADD(sec, view_colour_choices(angle, state_ui()->set[angle].label, style));
     if (count >= 0) sec = ADD(sec, view_colour_choices(count, state_ui()->set[count].label, style));
-    size_t n = view_colour_rows(rows, 0, 8, 1, style);
-    if (n) sec = ADD(sec, view_group(rows, n));
+    size_t n = view_colour_rows(rows, 0, 8, key, style);
+    return n ? ADD(sec, view_group(rows, n)) : sec;
+}
+
+static void *view_gradient(void *page, void *style) {
+    if (colours_find("gradient") < 0) return page;
+    void *sec = view_gradient_settings(GAP(COL(NEW()), 16), "", NULL, style);
     return view_next(page, view_section("Gradient", "Colours that blend into each other, behind all of Discord. Only you see it.", sec, style), style);
+}
+
+static long colour_of_token(const char *name, long otherwise, void *style) {
+#ifdef HAVE_THEME_START
+    long token = palette_token(name, strlen(name));
+    if (token >= 0) return ((const uint32_t *)style)[token] >> 8;
+#endif
+    (void)name;
+    (void)style;
+    return otherwise;
+}
+
+// A select of percentages from little to much, as a bar: a click on it picks the one there
+static void *view_colour_slider(long set, const char *hint, void *style) {
+    const struct setting *s = &state_ui()->set[set];
+    const char *c = s->choices;
+    char value[64], label[64], head[160] = "", id[96];
+    long rgb[16], now = -1;
+    size_t n = 0, zero = !strncmp(c, "0=", 2);   // its first is 0 %
+    while (n < 16 && next_choice(&c, value, sizeof value, label, sizeof label)) {
+        if (!strcmp(value, s->value)) {
+            now = (long)n;
+            snprintf(head, sizeof head, "%s: %s", s->label, label);
+        }
+        n++;
+    }
+    long full = colour_of_token("background-brand", 0x5865f2, style), behind = colour_of_token("background-base-low", 0x202024, style);
+    int light = colour_level(behind, 1) > 128;
+    long empty = 0;
+    for (int k = 0; k < 3; k++) empty = colour_with(empty, k, colour_level(behind, k) + (light ? -35 : 30));
+    for (size_t k = 0; k < n; k++) rgb[k] = (long)k <= now && (now || !zero) ? full : empty;
+    snprintf(id, sizeof id, "oncord-slider-%s", s->key);
+    void *bar = view_colour_line(ui_str(id), rgb, n, now, ACT_CHOICE + (int)(set * 16), 3, style);
+    void *all = ADD(GAP(COL(NEW()), 6), view_heading_as(ui_str(head[0] ? head : s->label), SUBHEADING_STYLE, style));
+    if (atoi(s->value) >= 50) return ADD(ADD(all, bar), view_coloured(DESC_TEXT, "With this much of it, some text may be hard to read.", WARN_EDGE | 0xff, style));
+    return ADD(ADD(all, bar), DESC(hint));
+}
+
+#define NO_PICTURES "Pictures don't work with this Discord version yet. They come back with an oncord update."
+static void *view_picture_settings(void *sec, const char *before, const char *head, void *style) {
+    long picture = colours_find_of(before, "picture"), strength = colours_find_of(before, "strength");
+    if (picture < 0) return sec;
+    if (!PICTURES_CAN) return ADD(sec, DESC(NO_PICTURES));
+    int own = strchr(state_ui()->set[picture].choices, '|') != NULL;   // then there is Remove, too
+    void *b = view_colour_choices(picture, head, style);
+    if (before[0] && !own) b = ADD(b, DESC(strength < 0 ? "Behind this part only." : "Behind this part only. Without one it shows the picture behind all of Discord."));
+    sec = ADD(sec, b);
+    if (strength < 0) return sec;
+    return ADD(sec, view_colour_slider(strength, own || !before[0] ? "The fainter your picture is, the easier Discord is to read." : "How much you see here of the picture behind all of Discord.", style));
+}
+
+static void *view_own_picture(void *page, void *style) {
+    if (colours_find("picture") < 0) return page;
+    void *sec = view_picture_settings(GAP(COL(NEW()), 16), "", NULL, style);
+    return view_next(page, view_section("Your own picture", "A PNG, JPG or WebP picture of up to 30 MB, behind all of Discord. Only you see it.", sec, style), style);
+}
+
+// A colour of a part's gradient as it's drawn
+static long colour_fitting(long rgb) {
+#if defined(HAVE_THEME_START) && defined(HAVE_PAINT_QUAD_START)
+    return (long)parts_fitting((uint32_t)rgb);
+#else
+    return rgb;
+#endif
+}
+
+// One box of the small Discord: a button as high as `high` of them, so all of it takes a click
+static void *view_map_box(size_t part, int high, void *style) {
+    int open = part == colour_part;
+    long blend = colours_find_of(COLOUR_PARTS[part].key, ":gradient2");
+    uint32_t behind = blend < 0 ? colour_of_part(COLOUR_PARTS[part].key, style) : (uint32_t)colour_fitting(colour_shown((size_t)blend, style)) << 8 | 0xff;
+    void *box = F(ROUNDED, U(BG, COL(NEW()), behind), 6);
+    uint32_t edge = open ? (uint32_t)colour_of_token("background-brand", 0x5865f2, style) << 8 | 0xff : *(uint32_t *)((uint8_t *)style + STYLE_DIVIDER);
+    box = U(BORDER_COLOR, DO(BORDER_1, box), edge);
+    for (int k = 0; k < high; k++) {
+        char id[64];
+        snprintf(id, sizeof id, "oncord-part-%s-%d", COLOUR_PARTS[part].key, k);
+        const char *name = k == high / 2 ? COLOUR_PARTS[part].name : "";
+        void *b = view_button_sized(MEDIUM, ui_str(id), name, open && name[0] ? BLUE : BARE, NULL, ACT_PART + (int)part, style);
+        box = ADD(box, ADD(ROW(NEW()), DO(FLEX_1, b)));
+    }
+    return box;
+}
+
+// NULL from an older proxy
+static void *view_part(void *style) {
+    long colour = colours_find(COLOUR_PARTS[colour_part].key);
+    if (colour < 0 || colours_find_of(COLOUR_PARTS[colour_part].key, ":gradient") < 0) return NULL;
+    void *sec = GAP(COL(NEW()), 16);
+    if (!PARTS_CAN) {
+        sec = ADD(sec, DESC("This doesn't work with this Discord version yet. It comes back with an oncord update."));
+        return view_section("One part of Discord", NULL, sec, style);
+    }
+    void *map = GAP(ROW(NEW()), 4), *left = GAP(COL(NEW()), 4);
+#define CELL(node) F(MIN_W, DO(FLEX_1, node), 0)
+    left = ADD(ADD(left, view_map_box(1, 3, style)), view_map_box(2, 1, style));
+    map = ADD(ADD(map, CELL(view_map_box(0, 4, style))), CELL(left));
+    for (size_t k = 3; k < NCOLOUR_PARTS; k++) map = ADD(map, CELL(view_map_box(k, 4, style)));
+#undef CELL
+    char before[32];
+    snprintf(before, sizeof before, "%s:", COLOUR_PARTS[colour_part].key);
+    sec = ADD(ADD(sec, map), view_colour_setting((size_t)colour, style));
+    sec = view_gradient_settings(sec, before, "Gradient", style);
+    sec = view_picture_settings(sec, before, "Picture", style);
+    long reset = colours_find_of(before, "reset");
+    if (reset >= 0) sec = ADD(sec, view_colour_choices(reset, NULL, style));
+    return view_section("One part of Discord", "Click a part to give it its own colour, gradient or picture. It goes over what all of Discord has.", sec, style);
 }
 
 // An older proxy doesn't send them.
@@ -348,9 +515,21 @@ static void *view_colours(void *page, void *style) {
     long set = colours_find("set"), on = colours_find("on");
     if (set < 0) return page;
     const struct state_table *t = state_ui();
+    void *part = view_part(style);
+    if (part && colour_part_first) page = ADD(page, part);
+    if (EDIT_CAN) {
+        void *b = view_button("oncord-edit-discord", "Start Editing", BLUE, NULL, ACT_EDITING, style);
+        b = EDIT_BUTTON(b);
+        void *top = view_section("Edit Discord", "Settings close, and you click the part you want to change: the chat, a list or your account panel.", view_buttons(&b, 1), style);
+        page = part && colour_part_first ? view_next(page, top, style) : ADD(page, top);
+    }
     void *sets = ADD(GAP(COL(NEW()), 12), view_colour_choices(set, NULL, style));
-    page = ADD(page, view_section("Ready-made sets", NULL, ADD(sets, view_colours_sample(style)), style));
+    sets = view_section("Ready-made sets", NULL, ADD(sets, view_colours_sample(style)), style);
+    page = EDIT_CAN || (part && colour_part_first) ? view_next(page, sets, style) : ADD(page, sets);
+    page = view_share_theme(page, style);
+    page = view_own_picture(page, style);
     page = view_gradient(page, style);
+    if (part && !colour_part_first) page = view_next(page, part, style);
     void *sec = GAP(COL(NEW()), 12);
     void *rows[20];
     size_t n = 0;
@@ -359,7 +538,7 @@ static void *view_colours(void *page, void *style) {
         struct plugin sw = {.name = s->key, .id = "oncord-colours-on", .desc = s->desc, .label = s->label, .category = "", .on = s->value[0] == '1'};
         rows[n++] = view_switch(&sw, SETTING + (size_t)on, style);
     }
-    n = view_colour_rows(rows, n, 20, 0, style);
+    n = view_colour_rows(rows, n, 20, NULL, style);
     sec = ADD(sec, view_group(rows, n));
     if ((size_t)set < ACT_COLOUR - ACT_RESET) {
         void *all = view_button("oncord-colours-reset", "Reset All Colours", GREY, "Refresh", ACT_RESET + (int)set, style);

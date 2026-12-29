@@ -11,10 +11,21 @@ from native_c import function, run
 
 PRELOAD = ROOT / "preload" / "native"
 GRADIENT = (HERE / "native.gradient.c").read_text(encoding="utf-8")
+# test_picture.py has the real one. Here a painted picture is only noted
+PICTURE = """
+static int npictures, painted_on = -1;
+static int backdrop_shows(int part) { return npictures && part >= 0; }
+static void picture_give_back(uint8_t *window) { (void)window; }
+static void backdrop_paint(uint8_t *window, const struct quad *q, int part, const float in[4]) {
+    (void)window;
+    if (part == REGION_RAIL ? in[2] == 73 : in[2] == q->w && in[3] == q->h) painted_on = part;
+}
+"""
 for include, text in (
     ('#include "../../preload/native/quad.h"\n', (PRELOAD / "quad.h").read_text(encoding="utf-8")),
     ('#include "native.software.c"\n', "static int software(void) { return 0; }\n"),
     ('#include "native.parts.c"\n', (HERE / "native.parts.c").read_text(encoding="utf-8")),
+    ('#include "native.picture.c"\n', PICTURE),
     ('#include "native.nitro.c"\n', (HERE / "native.nitro.c").read_text(encoding="utf-8")),
     ('#include "../../preload/native/regions.h"\n', (PRELOAD / "regions.h").read_text(encoding="utf-8")),
 ):
@@ -132,6 +143,8 @@ int main(void) {
     window_is(LISTS, LISTS, CHAT, CHAT, PANEL, BAR, THEIRS);
     window_is(LISTS, LISTS, CHAT, CHAT, PANEL, BAR, 0);   // a black theme
     window_is(LISTS, LISTS, CHAT, CHAT, PANEL, BAR, 0xf0fff0);
+    in(REGION_MAIN);   // a tall picture in the chat, also one that goes on below the window
+    assert(part(447, 200, 550, 600, 0x334455, 1) == 0x334455 && part(447, 400, 550, 900, 0x334455, 1) == 0x334455);
     own[0] = own[2] = 0;
     own[3] = BAR << 8 | 0x80;   // see-through
     window_is(THEIRS, THEIRS, CHAT, CHAT, THEIRS, THEIRS, THEIRS);
@@ -145,6 +158,19 @@ int main(void) {
     in(-1);
     assert(part(375, 69, 1225, 931, THEIRS, 3) == 1 && ngot == 1 && gr_rgb(got[0].c1) == 0xffffff);
     ngradients = 0;
+
+    // a picture: the theme is its first colour, the picture is on it, and the chat bar has none
+    npictures = 1;
+    own[0] = own[1] = 0;
+    in(REGION_SIDEBAR);
+    assert(part(73, 70, 302, 930, THEIRS, 4) == THEIRS && ngot == 1 && painted_on == REGION_SIDEBAR);
+    in(-1);
+    assert(part(375, 69, 1225, 931, THEIRS, 4) == THEIRS && ngot == 1 && painted_on == REGION_MAIN);
+    painted_on = -1;
+    in(REGION_MAIN);
+    assert(part(383, 934, 1209, 58, THEIRS, 3) == BAR && painted_on == -1);
+    npictures = 0;
+    memcpy(own, all, sizeof own);
 
     // what isn't a part's background stays: a picture of a theme in Settings, a mention, cards, small boxes in the lists
     assert(part(700, 600, 48, 48, THEIRS, 3) == THEIRS && part(375, 40, 900, 900, 0, 1) == 0);

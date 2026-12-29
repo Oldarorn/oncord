@@ -3,9 +3,6 @@
 // the page closes or the sky rests (ui/strip.c). Goes after native/plugins.h.
 #include "../native/redraw.h"
 
-#define PAGE_VIEW 4        // redraw.h's slot: the settings page
-#define SIDEBAR_VIEW 5
-
 #define NEWS_STEP_MS 500   // still pictures, but news to wait for
 
 static void draw_page_again(void) {
@@ -74,7 +71,9 @@ static any_element sidebar_hook(void *self, void *a, void *b, void **cx) {
     if (layout->state_is_self) sidebar_self = self;
     rd_view(SIDEBAR_VIEW, cx);
     any_element drawn = orig_sidebar(self, a, b, cx);
+    sidebar_self = NULL;
     check_rows();
+    if (settings_seen) settings_seen(oncord_is_open());
     return drawn;
 }
 
@@ -84,7 +83,9 @@ static any_element sidebar_more_hook(void *self, void *a, uint32_t more, void *b
     if (layout->state_is_self) sidebar_self = self;
     rd_view(SIDEBAR_VIEW, cx);
     any_element drawn = ((sidebar_more_fn)(void *)orig_sidebar)(self, a, more, b, cx);
+    sidebar_self = NULL;
     check_rows();
+    if (settings_seen) settings_seen(oncord_is_open());
     return drawn;
 }
 

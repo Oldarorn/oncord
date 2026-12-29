@@ -7,6 +7,7 @@ import re
 import threading
 import time
 
+import theme_files
 import window_parts
 
 import oncord_api
@@ -14,12 +15,16 @@ import paths
 import plugin_loader
 import settings_store
 from logs import log, what
+from texts import one_line, unmarked
 
 LAYER = "Themes"  # sorts after "ClientTheme", so themes win
-MAX_BYTES = 1024 * 1024
+MAX_BYTES = theme_files.MOST_BYTES
 MAX_SHOWN = 60
 TITLE_CHARS, DESCRIPTION_CHARS = 60, 200
 NO_COLOURS = "Uses no colours Discord knows"
+TOO_BIG = "Too big to use (over 1 MB)"
+TOO_SLOW = "Takes too long to read, so it isn't used"
+UNREADABLE = "Couldn't be read"
 
 
 def folder():
@@ -58,53 +63,14 @@ def _switched_on(settings):
 
 def enabled():
     """Oldest first."""
-    return _switched_on(settings_store.settings())
-
-
-MAX_VARIABLES, MAX_VALUE, MAX_ROUNDS = 5000, 2000, 10
-_USES = re.compile(r"var\(\s*--([a-z0-9_-]+)", re.I)
-
-
-def _without_comments(css):
-    kept, at = [], 0
-    while (start := css.find("/*", at)) >= 0:
-        kept.append(css[at:start])
-        end = css.find("*/", start + 2)
-        if end < 0:
-            return "".join(kept)
-        at = end + 2
-    return "".join(kept) + css[at:]
-
-
-def _tame(css, declarations):
-    """Without circular variables or ones that grow huge once filled in: themes come from strangers."""
-    css = re.sub(r"[\w-]{100,}|\s{100,}", " ", _without_comments(css))
-    found = declarations(css)[:MAX_VARIABLES]
-    uses = [[u.lower() for u in _USES.findall(value)] if len(value) <= MAX_VALUE else None for _name, value in found]
-    last = {name: i for i, (name, _value) in enumerate(found)}
-    size = {}  # variable -> length once filled in; circular ones never get one
-
-    def filled(i):
-        if uses[i] is None or any(u in last and u not in size for u in uses[i]):
-            return None
-        total = len(found[i][1]) + sum(size.get(u, 0) for u in uses[i])
-        return total if total <= MAX_VALUE else None
-
-    for _ in range(MAX_ROUNDS):
-        ready = {name: n for name, i in last.items() if name not in size and (n := filled(i)) is not None}
-        if not ready:
-            break
-        size.update(ready)
-    return "".join(
-        f"--{name}: {value};\n" for i, (name, value) in enumerate(found) if name in size and filled(i) is not None
-    )
+    return [] if theme_files.paused() else _switched_on(settings_store.settings())
 
 
 def _colours(css):
     quick_css = plugin_loader.find("QuickCSS")
     if quick_css is None:
         return {}
-    return quick_css.compile_css(_tame(css, quick_css.declarations))["colors"]
+    return quick_css.compile_css(theme_files.split_comments(css)[0])["colors"]
 
 
 # a tag starts a line, or is one of the known ones anywhere (some themes put all on one line)
@@ -127,49 +93,86 @@ def _header(css):
 
 def _clean(text, most):
     """One line, without control characters, cut to `most`."""
-    text = " ".join(re.sub(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]", " ", text).split())
+    text = " ".join(unmarked(one_line(text)).split())
     return text if len(text) <= most else text[: most - 1].rstrip() + "\u2026"
 
 
 def _short_name(name):
-    return _clean(re.sub(r"(\.theme)?\.css$", "", name, flags=re.I), TITLE_CHARS) or name
+    return _clean(re.sub(r"(\.theme)?\.css$", "", name, flags=re.I), TITLE_CHARS) or "Theme"
 
 
-def _parse(name, raw):
-    if len(raw) > MAX_BYTES:
-        return _short_name(name), "Too big to use (over 1 MB)", {}
-    css = raw.decode("utf-8", errors="replace")
+def _about(name, css):
+    """(title, description) from the header."""
     tags = _header(css)
     title = _clean(tags.get("name", ""), TITLE_CHARS) or _short_name(name)
     description, author = (_clean(tags.get(tag, ""), DESCRIPTION_CHARS) for tag in ("description", "author"))
     if author:
         description = f"{description.rstrip('.')}, by {author}" if description else f"By {author}"
-    colours = _colours(css)
-    return title, _clean(description, DESCRIPTION_CHARS) if colours else NO_COLOURS, colours
+    return title, _clean(description, DESCRIPTION_CHARS)
 
 
-_read = {}  # file name -> (stamp, (title, description, colours))
+def _stamp_of(name):
+    st = (folder() / name).stat()
+    # just saved: a second save could have the same timestamp
+    fresh = abs(time.time_ns() - st.st_mtime_ns) < settings_store.FRESH
+    return (st.st_mtime_ns, st.st_size, st.st_ino), fresh
 
 
-def _theme(name):
-    """(title, description, colours), cached until the file changes."""
+def _cached(kept, name, make):
+    """make(name)'s answer until the file changes, also that it can't be used."""
     try:
-        path = folder() / name
-        st = path.stat()
-        stamp = (st.st_mtime_ns, st.st_size, st.st_ino)
-        known = _read.get(name)
-        # just saved: a second save could have the same timestamp
-        fresh = abs(time.time_ns() - st.st_mtime_ns) < settings_store.FRESH
-        if known and known[0] == stamp and not fresh:
+        stamp, fresh = _stamp_of(name)
+        known = kept.get(name)
+        if known and known[0] == stamp and (not fresh or known[2]):
             return known[1]
-        with open(path, "rb") as f:
-            result = _parse(name, f.read(MAX_BYTES + 1))
+    except OSError:
+        return UNREADABLE, None
+    failed = True
+    try:
+        result = make(name, stamp[1])
+        failed = False
+    except theme_files.TooSlow:
+        result = TOO_SLOW, None
+    except OSError:  # open in another program, maybe only for a moment
+        kept.pop(name, None)
+        return UNREADABLE, None
     except Exception as e:
-        if not isinstance(e, OSError):
-            log.warning("theme %s: %s", name, what(e))
-        return _short_name(name), "Couldn't be read", {}
-    _read[name] = (stamp, result)
+        log.warning("theme %s: %s", name, what(e))
+        result = UNREADABLE, None
+    kept[name] = (stamp, result, failed)
     return result
+
+
+_headers, _read = {}, {}  # file name -> (stamp, (what is wrong with it or "", what was read), did it fail)
+
+
+def _read_header(name, size):
+    css = theme_files.read(folder() / name, theme_files.HEADER_BYTES).decode("utf-8", errors="replace")
+    return TOO_BIG if size > MAX_BYTES else "", _about(name, css)
+
+
+def _read_colours(name, _size):
+    raw = theme_files.read(folder() / name, MAX_BYTES)
+    if len(raw) > MAX_BYTES:
+        return TOO_BIG, {}
+    colours = theme_files.in_time(_colours, raw.decode("utf-8", errors="replace"))
+    return "" if colours else NO_COLOURS, colours
+
+
+def _colours_of(name):
+    """(what is wrong or "", colours) of a theme that is on."""
+    wrong, colours = _cached(_read, name, _read_colours)
+    return wrong, colours or {}
+
+
+def _row(name, on):
+    """(title, description). Of a theme that is off only the header is read, and nothing here reads more: Discord's start
+    waits for the page's files."""
+    wrong, about = _cached(_headers, name, _read_header)
+    title, description = about or (_short_name(name), "")
+    if on and not wrong and name in _read:
+        wrong = _read[name][1][0]
+    return title, wrong or description
 
 
 def listing():
@@ -177,7 +180,7 @@ def listing():
     on = set(enabled())
     names = files()
     shown = set(sorted(names, key=lambda name: name not in on)[:MAX_SHOWN])
-    return [(name, *_theme(name)[:2], name in on) for name in names if name in shown]
+    return [(name, *_row(name, name in on), name in on) for name in names if name in shown]
 
 
 def set_on(filename, on):
@@ -196,7 +199,11 @@ def set_on(filename, on):
             names = [n for n in names if n != name]
         data["themes"] = names
 
+    if on:
+        theme_files.resume()
     settings_store.edit_settings(change)
+    if on:
+        _colours_of(name)  # so the page says at once if something is wrong with it
     return True
 
 
@@ -207,13 +214,13 @@ def colours():
     there = files() if names else ()
     for name in names:
         if name in there:
-            window_parts.put_over(out, _theme(name)[2])
+            window_parts.put_over(out, _colours_of(name)[1])
     return out
 
 
 def _stamp():
-    """Changes when a theme is added, saved, renamed or deleted."""
-    out = []
+    """Changes when a theme is added, saved, renamed, deleted or switched."""
+    out = [("", *enabled())]
     for name in files():
         try:
             st = os.stat(folder() / name)
@@ -231,8 +238,11 @@ def check(changed):
     stamp = _stamp()
     if stamp != _seen["stamp"]:
         _seen["stamp"] = stamp
-        for name in set(_read) - {entry[0] for entry in stamp}:
-            _read.pop(name, None)
+        there = {entry[0] for entry in stamp}
+        for kept in (_headers, _read):
+            for name in set(kept) - there:
+                kept.pop(name, None)
+        colours()
         changed()
 
 
@@ -252,5 +262,4 @@ def start(changed=None, interval=1.0):
 
         changed = oncord_native.write_state
     oncord_api.palette_layers[LAYER] = colours
-    _seen["stamp"] = _stamp()
     threading.Thread(target=_watch, args=(changed, interval), daemon=True, name="oncord-themes").start()

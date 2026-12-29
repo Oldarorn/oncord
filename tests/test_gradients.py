@@ -154,7 +154,7 @@ def test_picking():
     click("gradient\t")
     assert colours.gradient() is None and not [t for t in palette() if t[0] == "@"]
     assert palette()[CHAT] == colours.set_colours("forest")["chat"] + "ff"
-    ok, text = backup.import_settings(path)
+    ok, text = backup.import_settings(backup.read(path)[0])
     assert ok and colours.gradient()["angle"] == 90, text
 
     click("on\t0")
@@ -173,7 +173,7 @@ def test_picking():
         {"angle": 90, "colours": "ab"},
         {"angle": [], "colours": []},
     ):
-        colours._save(bad, colours.GRADIENT)
+        colours.save(bad, colours.GRADIENT)
         assert colours.gradient() is None and colours.tokens() == {}, bad
 
 

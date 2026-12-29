@@ -61,13 +61,14 @@ def test_listing():
     put("none.theme.css", ".a { color: red } :root { --whatever: #fff }")
     put("notes.txt", "no")
     (themes.folder() / "folder.css").mkdir()
+    themes.set_on("none.theme.css", True)
     got = rows()
     (themes.folder() / "folder.css").rmdir()
     assert list(got) == ["none.theme.css", "one.theme.css", "Plain.css", "two.css"]
     assert got["one.theme.css"] == ("Night Sky", "Soft blues, by Sam", False)
     assert got["two.css"] == ("Two", "Mail me@x.org @home", False)
     assert got["Plain.css"] == ("Plain", "", False)
-    assert got["none.theme.css"] == ("none", "Uses no colours Discord knows", False)
+    assert got["none.theme.css"] == ("none", "Uses no colours Discord knows", True)
     for i in range(70):
         put(f"many{i:02}.css", "--text-normal: red;")
     themes.set_on("two.css", True)
@@ -125,7 +126,7 @@ def test_bad_files():
     assert got["import.css"][1] == themes.NO_COLOURS
     assert colours["text-default"] == 0x010203FF and colours["text-muted"] == 0x040506FF
     good = put("vars.css", "--h: 0; --text-normal: hsl(var(--h) 100% 50% / var(--none, 1));")
-    assert themes._theme(good.name)[2]["text-default"] == 0xFF0000FF
+    assert themes._colours_of(good.name)[1]["text-default"] == 0xFF0000FF
 
 
 def test_cache():
@@ -133,18 +134,18 @@ def test_cache():
     path = put("a.css", "--text-normal: red;")
     old = time.time_ns() - 60 * 10**9
     os.utime(path, ns=(old, old))
-    themes.listing()
-    parse, calls = themes._parse, []
-    themes._parse = lambda *args: calls.append(args) or parse(*args)
+    themes.set_on("a.css", True)
+    parse, calls = themes._colours, []
+    themes._colours = lambda *args: calls.append(args) or parse(*args)
     try:
         for _ in range(5):
-            themes.listing()
+            themes.colours()
         assert not calls
         put("a.css", "--text-normal: blue;")
-        themes.listing()
+        themes.colours()
         assert len(calls) == 1
     finally:
-        themes._parse = parse
+        themes._colours = parse
 
 
 def test_palette():

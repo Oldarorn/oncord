@@ -29,6 +29,8 @@ static char name[8] = "Phoenix", *page_name = name;
 static uint8_t page_click[0x100], byte = 1;
 static int page_click_opens = PAGE_CONNECTED_APPS;
 static uintptr_t oncord_page_byte = (uintptr_t)&byte;
+static int last_page = 1, there = 1;
+static int settings_alive(void) { return there; }
 static int changes;   // Discord's clicks change the page only to another one
 static void go(void *self, void *event, void *window, void *app) {
     (void)event, (void)window, (void)app;
@@ -76,6 +78,13 @@ int main(void) {
     search = "pin", shown_type = "Chat", asking = "A";
     page_left();
     assert(!oncord_is_open() && !search[0] && !shown_type[0] && !asking[0]);
+    // Settings are gone: neither row reads or changes what was theirs
+    there = 0, byte = 1;
+    on_menu_click(&tab, NULL, NULL, NULL);
+    assert(byte == 1 && !page_is_ours);
+    byte = PAGE_PHOENIX, page_is_ours = 1;
+    ((click_fn)seen->call)((void *)row[ENTRY_CLICK / 8], NULL, NULL, NULL);
+    assert(byte == PAGE_PHOENIX);
     puts("ok");
     return 0;
 }

@@ -15,9 +15,18 @@ SOFTWARE = '#include "native.software.c"\n'  # asks for the graphics card: here 
 assert SOFTWARE in GRADIENT
 PARTS = '#include "native.parts.c"\n'  # test_parts.py
 assert PARTS in GRADIENT
+PICTURE = '#include "native.picture.c"\n'  # test_pictures.py
+assert PICTURE in GRADIENT
 NITRO = '#include "native.nitro.c"\n'  # test_nitro.py
 assert NITRO in GRADIENT
 SRC = (pathlib.Path(__file__).parent / "native.c").read_text(encoding="utf-8")
+
+NO_PICTURES = """
+static int npictures;
+#define backdrop_shows(part) 0
+static void picture_give_back(uint8_t *window) { (void)window; }
+#define backdrop_paint(window, q, part, in) ((void)(in))
+"""
 
 HARNESS = r"""
 #include <assert.h>
@@ -48,10 +57,14 @@ static int ngradients;
 static char gradient_read[200];
 static void gr_read(const char *s, uint32_t rgba) { ngradients++; snprintf(gradient_read, sizeof gradient_read, "%08x %s", rgba, s); }
 static void install_gradients(void) {}
-static int nparts;
+static int nparts, parts_gradients, parts_watch;
 static void parts_clear(void) { nparts = 0; }
 static void parts_read(const char *name, size_t n, const char *value) { nparts += n == 4 && !memcmp(name, "rail", 4) && !strcmp(value, "010203ff"); }
 static void parts_theme(const uint32_t *t) { (void)t; }
+static int npictures;
+static void pictures_clear(void) { npictures = 0; }
+static void pictures_done(void) {}
+static void pictures_read(const char *name, size_t n, const char *s) { npictures += n == 6 && !memcmp(name, "window", 6) && !strcmp(s, "0123456789abcdef 20 10 25"); }
 static int no_card;
 static int software_news(int gradients) { return gradients && no_card && !--no_card; }
 """
@@ -220,11 +233,13 @@ static struct { const char *version; } build = {"test"}, *B = &build;
     + GRADIENT.replace(SOFTWARE, "static int none;\nstatic int software(void) { return none; }\n")
     .replace(
         PARTS,
-        "static int nparts;\n#define parts_paint(window, q, out) 0\n#define region_use() 0\n",
+        "static int nparts, parts_watch;\nstatic struct { int gradient; struct gradient blend; } parts[1];\n"
+        "#define parts_look_above(window, q) ((void)0)\n#define parts_paint(window, q, out, part) 0\n#define region_use() 0\n#define parts_area(window, part, in) ((void)(in))\n",
     )
-    .replace(NITRO, "static int nitro_on;\n#define nitro_paint(window, q, out) 0\n")
+    .replace(NITRO, "static int nitro_on;\n#define nitro_paint(window, q, out, part) ((void)(part), 0)\n")
+    .replace(PICTURE, NO_PICTURES)
     + r"""
-#define MOST 6000
+#define MOST 60000
 static struct quad got[MOST];
 static int ngot;
 static void phoenix(uint8_t *window, struct quad *q) {
@@ -267,6 +282,59 @@ static void drawn(float x, float y, double seen[3]) {
         if (p->kind) shader(p, x, y, c);
         for (int j = 0; j < 3; j++) seen[j] = seen[j] * (1 - c[3]) + c[j] * c[3];
     }
+}
+
+// The boxes of one frame on such a PC, with a gradient on every part. Each part's box, and where its gradient is
+static int frame_boxes(uint8_t *window, float w, float h, const char *line) {
+    const float parts_[][2][4] = {
+        {{0, 0, w, h}, {0, 0, 73, h}},   // the server list's is the whole window
+        {{73, 33, 302, h - 33}, {73, 33, 302, h - 33}},
+        {{375, 33, w - 375, h - 33}, {375, 33, w - 375, h - 33}},
+        {{w - 744, 82, 265, h - 82}, {w - 744, 82, 265, h - 82}},
+        {{w - 479, 33, 479, h - 33}, {w - 479, 33, 479, h - 33}},
+        {{8, h - 66, 359, 58}, {8, h - 66, 359, 58}},
+    };
+    struct gradient g;
+    assert(gr_parse(line, 0x1f2c63ff, &g));
+    int all = 0;
+    for (size_t i = 0; i < sizeof parts_ / sizeof *parts_; i++) {
+        struct quad q = {.x = parts_[i][0][0], .y = parts_[i][0][1], .w = parts_[i][0][2], .h = parts_[i][0][3], .solid = gr_hsla(0x1f2c63)};
+        ngot = 0;
+        paint_box(window, &q, &g, parts_[i][1]);
+        all += ngot;
+    }
+    return all;
+}
+// No choice of colours is much slower than Aurora over the whole window, whose about three boxes are 5550 pieces
+static void most_boxes(uint8_t *window) {
+    static const char *const worst[] = {"000000@0 ffffff@1000", "000000@0 ffffff@500 000000@1000", "000000@0 00ff00@250 ff00ff@500 00ff00@750 ffffff@1000",
+        "000000@0 ffffff@510 000000@1020", "000000@-10000 ffffff@-9000 000000@10000", "000000@-2000 ffffff@-1000 000000@0 ffffff@1000 000000@2000 ffffff@3000"};
+    static const float sizes[][2] = {{2560, 1440}, {3840, 2160}, {1280, 720}};
+    none = 1;
+    for (int s = 0; s < 3; s++) {
+        float w = sizes[s][0], h = sizes[s][1], all[4] = {0, 0, w, h};
+        memcpy(window + WINDOW_SIZE, all + 2, 8);
+        struct gradient aurora;
+        assert(gr_parse("7071 7071 0b3038@0 1f2c63@500 43206a@1000", 0x1f2c63ff, &aurora));
+        assert(pieces_steps(&aurora, all, all + 2) == aurora.steps);   // it stays as fine as it was
+        int most = 0;
+        for (int angle = 0; angle < 360; angle += 5)
+            for (size_t i = 0; i < sizeof worst / sizeof *worst; i++) {
+                char line[200];
+                double a = angle * M_PI / 180;
+                snprintf(line, sizeof line, "%.0f %.0f %s", sin(a) * 10000, -cos(a) * 10000, worst[i]);
+                int n = frame_boxes(window, w, h, line);
+                if (n > most) most = n;
+                struct quad q = {.w = w, .h = h, .solid = gr_hsla(0x1f2c63)};
+                struct gradient g;
+                gr_parse(line, 0x1f2c63ff, &g);
+                ngot = 0;
+                paint_box(window, &q, &g, all);
+                assert(ngot && ngot <= PIECES_MOST * 1.1);
+            }
+        if (most > 6000) printf("pieces: %d boxes in a frame of %g x %g\n", most, w, h), exit(1);
+    }
+    none = 0;
 }
 
 // Without a graphics card: big boxes in pieces, with the same colours, without gaps, and with their corners and lines
@@ -376,6 +444,7 @@ int main(void) {
             }
         }
     }
+    most_boxes(window);
     pieces(window, opacity);
     ngradients = 0;
     gr_read("0 10000 0b3038@0 ff2c63@200 43f06a@700 101010@1000", 0x1f2c63ff);
@@ -398,8 +467,65 @@ int main(void) {
     q.c1.a = 0;
     q.widths[0] = 2;
     PAINT(q);
-    struct hsla there = gr_there(&gradients[0], gr_along(&gradients[0], mem + 2, 20, 20), 1);
+    struct hsla there = gr_there(&gradients[0], gr_along(&gradients[0], (float[4]){0, 0, mem[2], mem[3]}, 20, 20), 1);
     assert(ngot == 1 && gr_rgb(got[0].c0) == gr_rgb(there) && gr_rgb(got[0].c1) == gr_rgb(there) && got[0].c0.a == 1 && got[0].c1.a == 0 && gr_rgb(got[0].border) == gr_rgb(there));
+    // the fade above the chat bar: the gradient goes on from side to side behind it
+    ngradients = 0;
+    gr_read("10000 0 ff0000@0 0000ff@500 008000@1000", 0x1f2c63ff);
+    float was[2];
+    memcpy(was, &mem[2], sizeof was);
+    memcpy(&mem[2], (float[2]){1024, 720}, 8);
+    q = (struct quad){.kind = 1, .angle = 180, .at1 = 1, .x = 264, .y = 653, .w = 495.5f, .h = 16, .c0 = gr_hsla(0x1f2c63), .c1 = gr_hsla(0x1f2c63)};
+    q.c0.a = 0;
+    for (int turn = 0; turn < 2; turn++) {
+        PAINT(q);
+        assert(ngot > 8 && ngot <= FADE_MOST + 1);
+        float end = 264;
+        for (int k = 0; k < ngot; k++) {   // side by side: over each other they'd be too strong
+            assert(got[k].x == end && got[k].w > 0 && got[k].y == 653 && got[k].h == 16 && got[k].c0.a == 0 && got[k].c1.a == 1);
+            end = got[k].x + got[k].w;
+            assert(end == 759.5f || fmodf(end, FADE_GRID) == 0);
+            float at_ = got[k].x + got[k].w / 2;
+            assert(gr_rgb(got[k].c1) == gr_rgb(gr_shown(&gradients[0], gr_along(&gradients[0], (float[4]){0, 0, 1024, 720}, at_, 661), 0)));
+        }
+        assert(end == 759.5f);
+        q.c0 = (struct hsla){0};   // from nothing, not from the see-through colour
+    }
+    // as Discord showed them at 300 and 600 of 1024 px with a graphics card
+    uint32_t there_ = gr_rgb(gr_shown(&gradients[0], 300 / 1024.0f, 0));
+    if (!software()) assert(abs((int)(there_ >> 16) - 0x24) < 2 && abs((int)(there_ & 255) - 0x4d) < 2);
+    assert(gr_rgb(gr_shown(&gradients[0], 600 / 1024.0f, 0)) == 0x0016d3);
+    // boxes no Discord has: drawn in few pieces, and never without an end
+    static const float odd[] = {0, -0.0f, 0.3f, -5, 264, 99999, 100001, 3e6f, 16777217, 2147483648.0f, -2147483648.0f, 1e20f, -1e20f, 3e38f, INFINITY, -INFINITY, NAN};
+    enum { ODD = sizeof odd / sizeof *odd };
+    static const char *const ways[] = {"10000 0 ff0000@0 0000ff@500 008000@1000", "-10000 0 000000@0 ffffff@1", "7071 7071 0b3038@-10000 1f2c63@0 43206a@10000"};
+    struct quad fade = q;
+    for (size_t way = 0; way < sizeof ways / sizeof *ways; way++)
+        for (none = 0; none < 2; none++)
+            for (int i = 0; i < ODD * ODD * ODD * 2; i++) {
+                ngradients = 0;
+                gr_read(ways[way], 0x1f2c63ff);
+                struct quad o = fade;
+                o.x = odd[i % ODD], o.w = odd[i / ODD % ODD], o.h = o.y = odd[i / (ODD * ODD) % ODD];
+                if (i >= ODD * ODD * ODD) o.kind = 0, o.solid = gr_hsla(0x1f2c63), o.round[1] = o.y, o.h = 700;
+                PAINT(o);
+                assert(o.kind ? ngot >= 1 && ngot <= FADE_MOST + 1 : ngot <= 2500);   // in pieces, one outside the window has none
+                float part[4] = {o.x, o.y, o.w, o.h};
+                struct quad b = fade;
+                ngot = 0;
+                paint_box(window, &b, &gradients[0], part);
+                assert(ngot >= 1 && ngot <= FADE_MOST + 1);
+            }
+    none = 0;
+    ngradients = 0;
+    gr_read(ways[0], 0x1f2c63ff);
+    q.angle = 90;
+    PAINT(q);
+    assert(ngot == 1);
+    q.angle = 180, q.round[0] = 8;
+    PAINT(q);
+    assert(ngot == 1);
+    memcpy(&mem[2], was, sizeof was);
     // a window without a size, and lines that aren't right
     mem[2] = 0;
     q = (struct quad){.w = 20, .h = 20, .solid = gr_hsla(0x1f2c63)};
@@ -420,10 +546,10 @@ int main(void) {
 
 
 def test_gradient_native():
-    for sanitizer in (None, "address"):
-        out = run(BOXES, sanitizer=sanitizer)
+    for sanitizer in (None, "none, but fast", "address"):
+        out = run(BOXES, sanitizer=sanitizer, may_hang=sanitizer == "address")
         assert out is None or out.strip() == "ok", out
-        print(f"gradients native{' with the sanitizer' if sanitizer else ''}: {'ok' if out else 'skipped'}")
+        print(f"gradients native, sanitizer: {sanitizer}: {'ok' if out else 'skipped'}")
 
 
 def test_quick_css_native(tmp_path=None):

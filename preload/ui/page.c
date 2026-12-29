@@ -48,7 +48,7 @@ static uint64_t *our_msg(void **msg) {
 static const char *const ACTIONS[] = {"open_settings", "open_logs", "open_source", "check_updates", "apply_update",
     "restart", "open_css", "open_themes", "export_settings",
     "import_settings", "try_again", "open_releases", "open_chat", "open_plugins", "open_guide", "allow_plugins",
-    "copy_plugins"};
+    "copy_plugins", "copy_theme", "paste_theme", "undo_theme"};
 enum {
     ACT_SETTINGS,
     ACT_LOGS,
@@ -67,6 +67,9 @@ enum {
     ACT_GUIDE,
     ACT_ALLOW,
     ACT_COPY,
+    ACT_COPY_THEME,
+    ACT_PASTE_THEME,
+    ACT_UNDO_THEME,
     NACTIONS
 };
 #define NO_PROXY "oncord's proxy isn't running. Start Discord through oncord."
@@ -124,6 +127,8 @@ static void page_reset(void) {
     asking = "";
     editing = -1;
     all_news = 0;
+    if (colour_part_first < 2) colour_part_first = 0;
+    else if (oncord_tab == TAB_THEMES) colour_part_first = 1;
     sky_wake();
 }
 
@@ -207,6 +212,10 @@ static void take_msg(uint64_t *m) {
             edit_key = s->key;
             edit_text = s->value;
             if (colour) colour_open();
+        } else if (act == ACT_EDITING) {
+            if (EDIT_CAN) EDIT_START();
+        } else if (act >= ACT_PART) {
+            colour_part_open(act - ACT_PART);
         } else if (act >= ACT_COLOUR) {
             if (editing >= 0) colour_click((size_t)editing, act);
         } else if (act >= ACT_RESET) {
@@ -443,6 +452,8 @@ static void *view_options(int tab, void *style) {
 }
 
 #define BUNNY_EMPTY 74.0f
+#define BANNER_WORDS 100
+#define LINE_LETTER 8.0f   // about, and rather too much
 static void *view_banner(const char *line, void *style) {
     static const char *const big_bunny[] = {BUNNY_PICTURES};
     void *intro = GAP(COL(NEW()), 4);
@@ -467,9 +478,13 @@ static void *view_banner(const char *line, void *style) {
     void *room = DO(OVERFLOW_HIDDEN, DO(FLEX_WRAP, DO(FLEX_1, F(SIZE, ROW(NEW()), ZOOMED(BANNER_HEIGHT)))));
     room = ADD(ADD(room, tall), bunny);
     void *right = ADD(DO(FLEX_1, ROW(NEW())), F(NODE_MARGIN_LEFT, room, -ZOOMED(BUNNY_EMPTY) - 8));
-    void *front = ROW(NEW());
-    front = ADD(front, DO(FLEX_NONE, F(NODE_MARGIN_LEFT, F(PAD, ADD(NEW(), logo), 8), 8)));
-    front = ADD(ADD(front, F(NODE_MARGIN_LEFT, F(PAD, intro, 8), 4)), right);
+    // As in view_strip, the words go below the logo when there's no room beside it.
+    void *left = DO(FLEX_WRAP, DO(ITEMS_CENTER, ROW(NEW())));
+    left = ADD_FIXED(left, DO(FLEX_NONE, F(NODE_MARGIN_LEFT, F(PAD, ADD(NEW(), logo), 8), 8)));
+    left = ADD_FIXED(left, view_share(F(NODE_MARGIN_LEFT, F(PAD, intro, 8), 4), ZOOMED(BANNER_WORDS)));
+    float words = LINE_LETTER * (float)strlen(line);
+    void *front = ADD_FIXED(ROW(NEW()), view_wide(left, side + 28 + ZOOMED(words > BANNER_WORDS ? words : BANNER_WORDS) + 16, 0));
+    front = ADD(front, right);
     return view_sky(front, BANNER_HEIGHT);
 }
 
@@ -641,7 +656,7 @@ static void *view_plugin_card(size_t i, void *style) {
 static void *view_plugin_settings(size_t pi, void *style) {
     struct plugin *p = &plugins[pi];
     void *page = GAP(COL(NEW()), 24);
-    void *back = view_button("oncord-back", "Back to Plugins", 1, "ArrowSmallLeft", ACT_BACK, style);
+    void *back = view_button("oncord-back", ZOOMED(1) > 1.9f ? "Back" : "Back to Plugins", 1, "ArrowSmallLeft", ACT_BACK, style);
     page = ADD(page, ADD(DO(ITEMS_START, COL(NEW())), back));
     page = view_restart(page, style);
     void *risk = view_risk(p, style);
@@ -765,10 +780,10 @@ static void *view_tab_plugins(void *style, size_t on) {
     page = ADD(page, view_strip("cool", "Plugins", line, button, style));
     void *head = GAP(DO(FLEX_WRAP, ROW(NEW())), 8);
     void *box = view_input("oncord-plugin-search", search, "Search plugins", style);
-    if (box) head = ADD_FIXED(head, F(MIN_W, DO(FLEX_1, box), ZOOMED(180)));
+    if (box) head = ADD_FIXED(head, view_share(box, ZOOMED(180)));
     static const char *const SHOWN[NSHOWN] = {"All", "On", "Off"};
     static const char *const SHOWN_ID[NSHOWN] = {"oncord-show-all", "oncord-show-on", "oncord-show-off"};
-    void *pick = GAP(DO(FLEX_NONE, ROW(NEW())), 8);
+    void *pick = GAP(DO(FLEX_WRAP, ROW(NEW())), 8);
     for (size_t k = 0; k < NSHOWN; k++)
         pick = ADD(pick, view_button(SHOWN_ID[k], SHOWN[k], k == shown_plugins ? BLUE : GREY, NULL, ACT_SHOW + (int)k, style));
     head = ADD(head, pick);
@@ -802,6 +817,20 @@ static const char *page_value(const char *part, const char *key) {
     for (size_t i = 0; i < ui_nsettings; i++)
         if (!strcmp(ui_settings[i].plugin, part) && !strcmp(ui_settings[i].key, key)) return ui_settings[i].value;
     return "";
+}
+
+// An older proxy doesn't send them.
+static void *view_share_theme(void *page, void *style) {
+    const char *undo = page_value("~share", "undo"), *said = page_value("~share", "status");
+    if (!undo[0]) return page;
+    void *b[] = {
+        view_button("oncord-copy-theme", "Copy Theme", GREY, "Copy", ACT_COPY_THEME, style),
+        view_button("oncord-paste-theme", "Paste Theme", GREY, NULL, ACT_PASTE_THEME, style),
+        undo[0] == '1' ? view_button("oncord-undo-theme", "Undo", BLUE, "Refresh", ACT_UNDO_THEME, style) : NULL,   // its text always shows
+    };
+    void *in = ADD(GAP(COL(NEW()), 8), view_buttons(b, 3));
+    if (said[0]) in = ADD(in, view_coloured(DESC_TEXT, said, *(uint32_t *)((uint8_t *)style + STYLE_TITLE), style));
+    return view_next(page, view_section("Share your theme", "Copy your colours and gradients as one line of text and send it to a friend. To use someone else's, copy theirs and click Paste Theme.", in, style), style);
 }
 
 static void *view_tab_themes(void *style) {
@@ -946,9 +975,8 @@ static void *view_page(void *cx) {
 static void keep_drifting(void **cx);
 static void watch_news(void **cx);
 
-static int oncord_is_open(void) {
-    return page_is_ours && oncord_page_byte && *(volatile uint8_t *)oncord_page_byte == our_page;
-}
+// While Settings are drawn: as the sidebar or a click on its rows left it. It stays so when they close
+static int oncord_is_open(void) { return page_is_ours && last_page == our_page; }
 
 static int has_sky(void) { return oncord_tab != TAB_PLUGINS || open_plugin < 0; }
 
@@ -973,13 +1001,19 @@ static void *phx_render_hook(void *page, void **cx) {
 // oncord's pages has its own id.
 typedef void *(*page_scroll_fn)(const char *id, size_t id_len, void *node, uint32_t bar);
 static page_scroll_fn orig_page_scroll;
+// InAppNotices, as Settings cover the rest of the window. page_over adds its banners to oncord's page,
+// settings_seen hears of each draw of Settings and whether that page is open.
+static void *(*page_over)(void *box);
+static void (*settings_seen)(int ours);
 
 static void *page_scroll_hook(const char *id, size_t id_len, void *node, uint32_t bar) {
-    if (oncord_is_open()) {
+    int ours = id_len > 3 && !memcmp(id, "us-", 3) && oncord_is_open();   // User Settings: other windows scroll in one, too
+    if (ours) {
         id = oncord_tab == TAB_PLUGINS && open_plugin >= 0 ? "oncord-plugin" : TABS[oncord_tab].id;
         id_len = strlen(id);
     }
-    return orig_page_scroll(id, id_len, node, bar);
+    void *box = orig_page_scroll(id, id_len, node, bar);
+    return ours && page_over ? page_over(box) : box;
 }
 
 static void install_page_scroll(void) {

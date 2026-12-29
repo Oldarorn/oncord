@@ -39,5 +39,12 @@ def put_over(under, over):
 
 
 def lines(palette):
-    """native-palette.txt's lines."""
-    return "".join(f"{region}\t{palette[region]:08x}\n" for region in REGIONS if region in palette)
+    """native-palette.txt's lines. "@&region": the part's own gradient."""
+    import gradients  # circular
+
+    out = []
+    for region in REGIONS:
+        if region in palette:
+            piece = palette.get("@" + region)
+            out.append(f"{region}\t{palette[region]:08x}{' ' + gradients.text(piece) if piece else ''}\n")
+    return "".join(out)

@@ -48,17 +48,20 @@ static int palette_load(void) {
         npalette = 0;
         ngradients = 0;
         parts_clear();
+        pictures_clear();
+        pictures_done();
         palette_gen++;
         return 1;
     }
     if (palette_file_seen && st.st_mtim.tv_sec == palette_mtime.tv_sec && st.st_mtim.tv_nsec == palette_mtime.tv_nsec)
-        return software_news(ngradients);
+        return software_news(ngradients + parts_gradients);
     FILE *f = fopen(palette_path, "r");
     if (!f) return 0;
     palette_file_seen = 1;
     palette_mtime = st.st_mtim;
     ngradients = 0;
     parts_clear();
+    pictures_clear();
     struct palette_entry *list = NULL;
     size_t n = 0, cap = 0, unknown = 0;
     char *line = NULL;
@@ -75,6 +78,10 @@ static int palette_load(void) {
         }
         if (line[0] == '&') {
             parts_read(line + 1, (size_t)(tab - line - 1), tab + 1);
+            continue;
+        }
+        if (line[0] == '%') {
+            pictures_read(line + 1, (size_t)(tab - line - 1), tab + 1);
             continue;
         }
         long token = palette_token(line, tab - line);
@@ -95,6 +102,7 @@ static int palette_load(void) {
     }
     free(line);
     fclose(f);
+    pictures_done();
     free(palette);   // only this thread reads it
     palette = list;
     npalette = n;
@@ -184,7 +192,7 @@ static uint8_t *theme_hook(void *cx) {
     uint32_t *t = theme_colours(theme + THEME_COLOURS);
     if (!t) return theme;
     palette_write(theme, t);
-    if (nparts) parts_theme(t);
+    if (nparts || npictures || parts_watch) parts_theme(t);
     return theme;
 }
 
@@ -204,10 +212,12 @@ static void palette_apply(void) {
 }
 
 #ifndef _WIN32   // Windows: in native_win.h
-static void palette_tick(void) {
-    if (!palette_cx || !palette_load()) return;
+__attribute__((unused)) static void palette_show(void) {
     palette_apply();
     for (int i = 0; i < RD_MAX_VIEWS; i++) rd_redraw(i);   // wakes Phoenix, which then does the above
+}
+static void palette_tick(void) {
+    if (palette_cx && palette_load()) palette_show();
 }
 static int palette_timer_start(void) {
     if (!fits(B, APP_NOTIFY)) return 0;

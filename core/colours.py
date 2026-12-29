@@ -4,15 +4,19 @@ win over ClientTheme."""
 
 import functools
 
+import backgrounds
 import gradients
 from shades import contrast, fill_in
 
 import plugin_loader
 import settings_store
+from logs import log, what
 from plugin_settings import read_colour
 
 PLUGIN = "QuickCSS"
 KEY = "colours"
+OVER = "partsOver"  # saved by an oncord where single parts go over a gradient (start())
+PART_GRADIENTS = "gradients"  # {a key of ONLY: as in GRADIENT}
 GRADIENT = "gradient"  # {"set": "aurora", "angle": 135, "colours": ["0b3038", ...]}, beside "colours"
 
 # part -> (name, description, the token whose colour its square shows, {token: opacity})
@@ -114,21 +118,17 @@ PARTS = {
     ),
 }
 
-# after a part: pieces of it that can have a colour of their own. key -> (name, description, their region)
+# One part of Discord alone: key -> (name, description, the part whose colour it shares otherwise, its regions)
 ONLY = {
-    "chat": {
-        "members": ("Only the member list", "On the right in servers and group chats", "&members"),
-        "threads": ("Only threads", "Threads and forum posts that are open beside the chat", "&thread"),
-    },
-    "lists": {
-        "servers": ("Only the server list", "On the far left, and the bar at the top", "&rail"),
-        "channels": ("Only the channel list", "Also your direct messages", "&sidebar"),
-    },
-    "panel": {"account": ("Only your account panel", "Settings keep their colour", "&panel")},
+    "servers": ("Server list", "On the far left. Its colour is also in the bar at the top", "lists", ("&rail",)),
+    "channels": ("Channel list", "Also your direct messages", "lists", ("&sidebar",)),
+    "account": ("Your account panel", "Your name in the bottom left corner", "panel", ("&panel",)),
+    "messages": ("Chat", "Also Friends and a forum's list of posts", "chat", ("&main", "&header")),
+    "members": ("Member list", "On the right in servers and group chats", "chat", ("&members",)),
+    "threads": ("Threads", "Threads and forum posts that are open beside the chat", "chat", ("&thread",)),
 }
-REGIONS = {key: region for only in ONLY.values() for key, (_name, _text, region) in only.items()}
 
-BEHIND = ("chat", "lists", "panel", "bar", *REGIONS)  # where a gradient is drawn instead
+BEHIND = ("chat", "lists", "panel", "bar")  # where a gradient is drawn instead
 
 # set -> (name, its colours in the order of PARTS), made for Discord's dark themes
 SETS = {
@@ -144,66 +144,120 @@ def set_colours(name):
     return dict(zip(PARTS, SETS[name][1].split(), strict=True))
 
 
-def _saved(key):
+def saved(key):
     config = settings_store.settings().get("config")
     own = config.get(PLUGIN) if isinstance(config, dict) else None
     return own.get(key) if isinstance(own, dict) else None
 
 
 def picked():
-    saved = _saved(KEY)
+    own = saved(KEY)
     out = {}
-    for part in (*PARTS, *REGIONS) if isinstance(saved, dict) else ():
+    for part in (*PARTS, *ONLY) if isinstance(own, dict) else ():
         try:
-            out[part] = read_colour(saved.get(part, ""))
+            out[part] = read_colour(own.get(part, ""))
         except ValueError:
             pass
     return out
 
 
-def gradient():
-    saved = _saved(GRADIENT)
+def gradient(where=None):
+    """The one behind all of Discord, or one part's own."""
+    own = saved(PART_GRADIENTS if where else GRADIENT)
+    own = own.get(where) if where and isinstance(own, dict) else own
     try:
-        angle, codes = str(saved["angle"]), [read_colour(code) for code in saved["colours"]]
+        angle, codes = str(own["angle"]), [read_colour(code) for code in own["colours"]]
         if angle in gradients.DIRECTIONS and all(codes) and gradients.FEWEST <= len(codes) <= gradients.PICKS:
-            return {"set": str(saved.get("set") or ""), "angle": int(angle), "colours": codes}
+            return {"set": str(own.get("set") or ""), "angle": int(angle), "colours": codes}
     except (AttributeError, KeyError, TypeError, ValueError):
         pass
     return None
 
 
-def _save(value, key=KEY):
+def start():
+    """Once: until v0.2.8 a gradient behind all of Discord hid the colours of single parts, so they were forgotten. Now
+    they would be on top of it. Any later pick is meant to be."""
+    if saved(OVER) or not gradient():
+        return
+    own = picked()
+    if own.keys() & ONLY.keys():
+        try:
+            save({part: code for part, code in own.items() if part not in ONLY})
+        except OSError as e:
+            log.warning("colours: the hidden ones weren't dropped: %s", what(e))
+
+
+def save_all(values, on=None):
+    """{key: value}, an empty value for none. on: QuickCSS's switch. All at once, so nothing shows half of it."""
+
     def change(data):
+        if on is not None:
+            data.setdefault("plugins", {})[PLUGIN] = on
         for name in ("config", PLUGIN):
             if not isinstance(data.get(name), dict):
                 data[name] = {}
             data = data[name]
-        data.pop(key, None)
-        if value:
-            data[key] = value
+        data[OVER] = True
+        for key, value in values.items():
+            data.pop(key, None)
+            if value:
+                data[key] = value
 
     settings_store.edit_settings(change)
+
+
+def save(value, key=KEY):
+    save_all({key: value})
+
+
+def _save_gradient(value, where=None):
+    if where:
+        kept = {k: own for k in ONLY if k != where and (own := gradient(k))}
+        save(kept | ({where: value} if value else {}), PART_GRADIENTS)
+    else:
+        save(value, GRADIENT)
 
 
 def _shade(rgb, light):
     return sum(min(255, round((rgb >> at & 0xFF) * light)) << at for at in (0, 8, 16))
 
 
+def _stops(codes):
+    return gradients.spread([[int(code, 16), None] for code in codes])
+
+
 @functools.lru_cache(maxsize=1)
 def _gradient_tokens(angle, codes, own):  # cached: QuickCSS asks twice a second
-    return gradients.layer(angle, gradients.spread([[int(code, 16), None] for code in codes]), dict(own))
+    return gradients.layer(angle, _stops(codes), dict(own))
 
 
-def tokens():
-    """{Phoenix token: 0xRRGGBBAA} of the picked colours."""
-    out, under = {}, gradient()
-    for part, code in picked().items():
-        if under and part in BEHIND:
+def _part_tokens(own, blend):
+    """Those of single parts, which go over what all of Discord has. A gradient goes over a colour."""
+    out = {}
+    for where, (_name, _text, _part, regions) in ONLY.items():
+        drawn = blend(where)
+        if drawn:
+            stops = _stops(drawn["colours"])
+            rgba = gradients.middle(stops) << 8 | _SOLID
+            out.update(dict.fromkeys(regions, rgba))
+            out.update({"@" + region: gradients.Slice(rgba, drawn["angle"], stops) for region in regions})
+        elif where in own:
+            out.update(dict.fromkeys(regions, int(own[where], 16) << 8 | _SOLID))
+    return out
+
+
+def tokens(own=None, blend=gradient):
+    """{Phoenix token: 0xRRGGBBAA} of the picked colours, or of others."""
+    own = picked() if own is None else own
+    return _shared_tokens(own, blend()) | _part_tokens(own, blend)
+
+
+def _shared_tokens(own, under):
+    out = {}
+    for part, code in own.items():
+        if part in ONLY or (under and part in BEHIND):
             continue
         rgb = int(code, 16)
-        if part in REGIONS:
-            out[REGIONS[part]] = rgb << 8 | _SOLID
-            continue
         out.update({token: rgb << 8 | alpha for token, alpha in PARTS[part][3].items()})
         if part == "buttons":  # darker under the mouse
             on_it = 0xFFFFFF if contrast(rgb, 0xFFFFFF) >= 3 else 0x111111
@@ -217,81 +271,108 @@ def tokens():
     return fill_in(out)
 
 
-def _gradient_rows(part, now):
+def _gradient_rows(part, now, before=""):
     sets = [("", "None"), *((k, v[0]) for k, v in gradients.SETS.items())]
-    out = [(part, GRADIENT, "select", (now["set"] or "own") if now else "", "Gradient", "", sets)]
+    key = before + GRADIENT
+    out = [(part, key, "select", (now["set"] or "own") if now else "", "Gradient", "", sets)]
     if now:
         counts = [(str(n), str(n)) for n in range(gradients.FEWEST, gradients.PICKS + 1)]
         ways = list(gradients.DIRECTIONS.items())
-        out.append((part, "gradient_angle", "select", str(now["angle"]), "Direction", "", ways))
-        out.append((part, "gradient_count", "select", str(len(now["colours"])), "How many colours", "", counts))
+        out.append((part, f"{key}_angle", "select", str(now["angle"]), "Direction", "", ways))
+        out.append((part, f"{key}_count", "select", str(len(now["colours"])), "How many colours", "", counts))
         for i, code in enumerate(now["colours"]):
-            out.append((part, f"gradient{i + 1}", "color", code, f"Colour {i + 1}", "", [("default", code)]))
+            out.append((part, f"{key}{i + 1}", "color", code, f"Colour {i + 1}", "", [("default", code)]))
     return out
 
 
-def _only_rows(part, key, shown):
-    """Without a pick the square shows what a theme or the CSS file gives the piece, else its part's colour."""
+def _only_rows(part, shown, on):
+    """Each part's: its colour, "members:gradient" and so on. Without a pick the square shows what a theme or the CSS
+    file gives the part, else the colour it shares."""
     plugin = plugin_loader.find(PLUGIN)
     drawn = (plugin and plugin.state["merged"]) or {}
-    for only, (name, text, region) in ONLY.get(key, {}).items():
-        otherwise = ("default", f"{drawn[region] >> 8:06x}") if region in drawn else ("token", PARTS[key][2])
-        yield (part, only, "color", shown.get(only, ""), name, text, [otherwise])
+    pictures = backgrounds.pictures()
+    for where, (name, text, shares, regions) in ONLY.items():
+        plain = regions[0] in drawn and "@" + regions[0] not in drawn
+        otherwise = ("default", f"{drawn[regions[0]] >> 8:06x}") if plain else ("token", PARTS[shares][2])
+        yield (part, where, "color", shown.get(where, ""), name, text, [otherwise])
+        yield from _gradient_rows(part, gradient(where) if on else None, where + ":")
+        yield from backgrounds.rows(part, on, where, where + ":")
+        if on and (where in shown or gradient(where) or where in pictures):
+            yield (part, where + ":reset", "select", "", "Reset", "", [("all", "Reset This Part")])
 
 
 def rows(part):
     """The section's lines for native-state.txt, as settings of `part` (core/settings_page.py)."""
     colours, on = picked(), plugin_loader.is_on(PLUGIN)
-    under = gradient()
+    under, single = gradient(), any(gradient(where) for where in ONLY)
     shown = colours if on else {}
-    current = next((name for name in SETS if set_colours(name) == shown and not under), "")
+    current = next((name for name in SETS if set_colours(name) == shown and not under and not single), "")
     out = [(part, "set", "select", current, "Ready-made colours", "", [(k, v[0]) for k, v in SETS.items()])]
+    out += backgrounds.rows(part, on)
     out += _gradient_rows(part, under if on else None)
-    if colours or under:
+    if colours or under or single or backgrounds.pictures():
         text = "Switch this off to see Discord without them. They are kept."
         out.append((part, "on", "bool", on, "Use my colours", text, ()))
     for key, (name, text, token, _tokens) in PARTS.items():
         if not (under and on and key in BEHIND):
             out.append((part, key, "color", shown.get(key, ""), name, text, [("token", token)]))
-            out += _only_rows(part, key, shown)
-    return out
+    return [*out, *_only_rows(part, shown, on)]
 
 
 def change(key, value):
     """A click in the section. An empty value goes back to neither colour nor set. Picking one switches QuickCSS
     on."""
-    on = plugin_loader.is_on(PLUGIN)
+    with backgrounds.lock:  # not in the middle of a theme that is being used
+        _change(key, value)
+
+
+def _change(key, value):
     if key == "on":
-        _switch(value == "1")
+        switch(value == "1")
         return
-    if key.startswith(GRADIENT):
-        _change_gradient(key, value)
+    where, colon, what = key.rpartition(":")
+    if colon and where not in ONLY:
+        raise ValueError("no such part")
+    if what in ("picture", "strength"):
+        backgrounds.change(where or backgrounds.WINDOW, what, value)
+        if value == "choose":
+            return
+    elif where and what == "reset":
+        save({k: code for k, code in picked().items() if k != where})
+        _save_gradient(None, where)
+        backgrounds.remove(where)
+    elif what.startswith(GRADIENT):
+        _change_gradient(what, value, where)
     elif key == "set" and (value in SETS or not value):
-        _save(None, GRADIENT)
-        _save(set_colours(value) if value else {})
-    elif key in PARTS or key in REGIONS:
+        save(None, GRADIENT)
+        save(None, PART_GRADIENTS)
+        save(set_colours(value) if value else {})
+    elif key in PARTS or key in ONLY:
         colours = picked()
         colours.pop(key, None)
         if value:
             colours[key] = read_colour(value)
-        _save(colours)
+            if key in ONLY:  # else it wouldn't show
+                _save_gradient(None, key)
+        save(colours)
     else:
         raise ValueError("no such colour")
-    if value and not on:
-        _switch(True)
-    _apply()
+    if value and value != "remove" and what != "reset":
+        switch_on()
+    else:
+        _apply()
 
 
-def _change_gradient(key, value):
+def _change_gradient(key, value, where):
     """key: the set, "gradient_angle", "gradient_count", or "gradient1" and so on."""
 
     def of_set(name):
         _label, angle, codes = gradients.SETS.get(name) or gradients.SETS["aurora"]
         return {"set": name, "angle": angle, "colours": codes.split()}
 
-    now = gradient()
+    now = gradient(where)
     if key == GRADIENT and (value in gradients.SETS or not value):
-        _save(of_set(value) if value else None, GRADIENT)
+        _save_gradient(of_set(value) if value else None, where)
         return
     if not now:
         raise ValueError("no gradient")
@@ -307,10 +388,22 @@ def _change_gradient(key, value):
         codes[i] = read_colour(value) if value else own[min(i, len(own) - 1)]
     else:
         raise ValueError("no such part of a gradient")
-    _save(now, GRADIENT)
+    _save_gradient(now, where)
 
 
-def _switch(on):
+def switch_on():
+    """After something new was picked."""
+    if plugin_loader.is_on(PLUGIN):
+        _apply()
+    else:
+        switch(True)
+
+
+def switch_off():
+    switch(False)
+
+
+def switch(on):
     import plugin_switch  # circular
 
     plugin_switch.set_plugin(PLUGIN, on)

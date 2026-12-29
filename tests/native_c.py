@@ -3,8 +3,10 @@
 
 import os
 import pathlib
+import platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -161,9 +163,48 @@ static inline long long oc_getline(char **line, size_t *cap, FILE *f) {
 """
 
 
+# page_new(): memory that crashes whoever touches it after page_gone(). mem_read() as preload/core has it, for tests
+# that need such memory. Windows' functions are declared here, as windows.h has names the plugins use.
+PAGES = r"""
+#include <stdint.h>
+#ifdef _WIN32
+extern void *__attribute__((ms_abi)) VirtualAlloc(void *, size_t, uint32_t, uint32_t);
+extern int __attribute__((ms_abi)) VirtualProtect(void *, size_t, uint32_t, uint32_t *);
+extern int __attribute__((ms_abi)) ReadProcessMemory(void *, const void *, void *, size_t, size_t *);
+static uint8_t *page_new(void) { return VirtualAlloc(NULL, 4096, 0x3000, 4); }   // reserve and commit, read and write
+static void page_gone(void *page) {
+    uint32_t was;
+    if (!VirtualProtect(page, 4096, 1, &was)) abort();   // PAGE_NOACCESS
+}
+static int mem_read(void *out, const void *p, size_t n) {
+    size_t got = 0;
+    return ReadProcessMemory((void *)-1, p, out, n, &got) && got == n;
+}
+#else
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <sys/uio.h>
+long syscall(long, ...);
+static uint8_t *page_new(void) {
+    void *page = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (page == MAP_FAILED) abort();
+    return page;
+}
+static void page_gone(void *page) {
+    if (mprotect(page, 4096, PROT_NONE)) abort();
+}
+static int mem_read(void *out, const void *p, size_t n) {
+    struct iovec to = {out, n}, from = {(void *)(uintptr_t)p, n};
+    return syscall(SYS_process_vm_readv, syscall(SYS_getpid), &to, 1UL, &from, 1UL, 0UL) == (long)n;
+}
+#endif
+"""
+
+
 SANITIZERS = {
-    "address": ("-fsanitize=address,undefined", "-fno-sanitize-recover=all"),
+    "address": ("-fsanitize=address,undefined,float-cast-overflow", "-fno-sanitize-recover=all"),
     "thread": ("-fsanitize=thread",),
+    "none, but fast": ("-O2",),  # as the real library is built
 }
 
 
@@ -178,8 +219,31 @@ def no_compiler():
         print("skipped: no C compiler here, so the C part wasn't tested")
 
 
-def run(code, *args, stdin=None, sanitizer=None):
-    """Returns stdout, or None without a compiler (or one with that sanitizer)."""
+def fixed_addresses():
+    """In front of a program with a sanitizer: with random addresses its start can hang on some systems (ARM)."""
+    fixed = ["setarch", "-R"]
+    works = shutil.which(fixed[0]) and not subprocess.run([*fixed, "true"], capture_output=True).returncode
+    return fixed if works else []
+
+
+def stuck(exe, sanitizer):
+    """Where a program that never ends is: with this signal the sanitizer writes that down."""
+    p = subprocess.Popen([*fixed_addresses(), str(exe)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        said = p.communicate(timeout=20)[0]
+    except subprocess.TimeoutExpired:
+        p.send_signal(signal.SIGSEGV)
+        try:
+            said = p.communicate(timeout=20)[0]
+        except subprocess.TimeoutExpired:
+            p.kill()
+            said = p.communicate()[0]
+    return f"{sanitizer} sanitizer, exit {p.returncode}: {' '.join(said[:3000].decode(errors='replace').split())}"
+
+
+def run(code, *args, stdin=None, sanitizer=None, may_hang=False):
+    """Returns stdout, or None without a compiler (or one with that sanitizer).
+    may_hang: on Linux with ARM the sanitizer itself may get stuck. Only for code that ran there without it."""
     if not CC:
         return no_compiler()
     if sanitizer and not has_sanitizer(sanitizer):
@@ -192,16 +256,24 @@ def run(code, *args, stdin=None, sanitizer=None):
         subprocess.run(
             [CC, "-std=gnu11", "-Wall", "-Wno-unused-function", *flags, "-o", str(exe), str(c), *maths], check=True
         )
+        before = fixed_addresses() if sanitizer else []
         # Windows would read their output in its ANSI code page
-        done = subprocess.run(
-            [str(exe), *map(str, args)],
-            input=stdin,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
+        try:
+            done = subprocess.run(
+                [*before, str(exe), *map(str, args)],
+                input=stdin,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=120,
+            )
+        except subprocess.TimeoutExpired as e:
+            if may_hang and sys.platform == "linux" and platform.machine() == "aarch64":
+                print("skipped: the sanitizer got stuck.", stuck(exe, sanitizer))
+                return None
+            said = [(part or b"")[-1500:] for part in (e.stdout, e.stderr)]
+            raise AssertionError(f"no end after 120 s, sanitizer: {sanitizer}, it said: {said}") from None
         assert done.returncode == 0, f"exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-4000:]}"
         return done.stdout
 
@@ -215,4 +287,6 @@ def has_sanitizer(name):
         built = subprocess.run(
             [CC, *SANITIZERS[name], "-xc", "-", "-o", exe], input=b"int main(void) { return 0; }", capture_output=True
         )
-        return not built.returncode and not subprocess.run([exe], capture_output=True).returncode
+        if built.returncode:
+            return False
+        return not subprocess.run([*fixed_addresses(), exe], capture_output=True, timeout=60).returncode

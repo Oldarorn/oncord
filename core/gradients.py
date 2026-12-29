@@ -96,6 +96,17 @@ def _readable(rgb, dark, text, faded):
     return moved
 
 
+def fitting(rgb, text):
+    """A colour of a single part's gradient as native.parts.c draws it behind such a text (parts_fit())."""
+    h, light, s = colorsys.rgb_to_hls(*((rgb >> at & 0xFF) / 255 for at in (16, 8, 0)))
+    ends = [text >> at & 0xFF for at in (16, 8, 0)]
+    if (min(ends) + max(ends)) / 510 < 0.5:
+        light = max(light, 1 - light, 0.7)
+    else:
+        light = min(light, 1 - light, 0.35)
+    return sum(round(c * 255) << at for c, at in zip(colorsys.hls_to_rgb(h, light, s), (16, 8, 0), strict=True))
+
+
 def middle(stops):
     before = after = stops[0]
     for stop in stops:
@@ -141,13 +152,22 @@ def layer(angle, stops, own=None):
         if points not in own_colours:
             rgb = _shaded(base, points)
             # not another part's (black and white have no darker or lighter), nor a square's on the Themes page
+            step = 1 if rgb & 0xFF < 0x80 else -1  # one way only, or it could go back and forth forever
             while rgb in own_colours.values() or rgb in taken:
-                rgb += 1 if rgb & 0xFF < 0x80 else -1
+                rgb += step
             own_colours[points] = rgb
         solid = own_colours[points] << 8 | 0xFF
         out[token] = solid
         out["@" + token] = Slice(solid, angle, tuple((_shaded(rgb, points), at) for rgb, at in stops))
     return out
+
+
+def text(piece):
+    """Its direction and colours, as the C side reads them."""
+    # a little off 45 degrees, where Phoenix's shader could go by a box's width or by its height
+    turn = math.radians(piece.angle + 0.03)
+    way = f"{math.sin(turn) * 10000:.0f} {-math.cos(turn) * 10000:.0f}"
+    return way + "".join(f" {rgb:06x}@{at * 10:.0f}" for rgb, at in piece.stops)
 
 
 def lines(palette):
@@ -158,11 +178,7 @@ def lines(palette):
         piece = palette.get("@" + token)
         if piece and palette.get(token) == piece.own and piece.own not in seen:
             seen.add(piece.own)
-            # a little off 45 degrees, where Phoenix's shader could go by a box's width or by its height
-            turn = math.radians(piece.angle + 0.03)
-            way = f"{math.sin(turn) * 10000:.0f} {-math.cos(turn) * 10000:.0f}"
-            stops = " ".join(f"{rgb:06x}@{at * 10:.0f}" for rgb, at in piece.stops)
-            out.append(f"@{token}\t{way} {stops}\n")
+            out.append(f"@{token}\t{text(piece)}\n")
     return "".join(out)
 
 

@@ -19,8 +19,7 @@ enum { TAB_ONCORD, TAB_PLUGINS, TAB_THEMES };
 static struct { const char *id; } TABS[] = {{"general"}, {"plugins"}, {"themes"}};
 static int oncord_tab, our_page = 40;
 static long open_plugin = -1;
-static uint8_t page_byte = 40;
-static uintptr_t oncord_page_byte;
+static int last_page = -1;
 static int page_is_ours;
 static char got[32];
 static void *phoenix(const char *id, size_t n, void *node, uint32_t bar) {
@@ -29,6 +28,9 @@ static void *phoenix(const char *id, size_t n, void *node, uint32_t bar) {
     return node;
 }
 static void *(*orig_page_scroll)(const char *, size_t, void *, uint32_t) = phoenix;
+static int covered;
+static void *(*page_over)(void *);
+static void *over(void *box) { return covered++, box; }
 """
     + function(SRC, "oncord_is_open")
     + "\n"
@@ -40,7 +42,7 @@ static const char *id(void) {
 }
 int main(void) {
     assert(!strcmp(id(), "us-page"));   // Settings hasn't been open yet
-    oncord_page_byte = (uintptr_t)&page_byte;
+    last_page = 40;
     assert(!strcmp(id(), "us-page"));   // Discord's own page 16
     page_is_ours = 1;
     assert(!strcmp(id(), "general"));
@@ -50,8 +52,14 @@ int main(void) {
     assert(!strcmp(id(), "oncord-plugin"));
     oncord_tab = TAB_THEMES;   // the plugin's settings are still open on the other tab
     assert(!strcmp(id(), "themes"));
-    page_byte = 5;   // a page of Phoenix's own
-    assert(!strcmp(id(), "us-page"));
+    last_page = 5;   // a page of Phoenix's own
+    page_over = over;
+    assert(!strcmp(id(), "us-page") && !covered);   // notices go only on oncord's page
+    last_page = 40;
+    assert(!strcmp(id(), "themes") && covered == 1);
+    // Settings were closed on oncord's page, and a server's settings scroll
+    page_scroll_hook("gs-page", 7, got, 1);
+    assert(!strcmp(got, "gs-page") && covered == 1);
     puts("ok");
     return 0;
 }
@@ -61,4 +69,4 @@ int main(void) {
 if __name__ == "__main__":
     out = run(CODE)
     assert out is None or out.strip() == "ok", out
-    print("page scroll ok" if out else "page scroll: no compiler, skipped")
+    print("page scroll ok" if out else "SKIPPED: no C compiler")

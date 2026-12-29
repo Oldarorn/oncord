@@ -11,14 +11,17 @@ import threading
 import time
 from pathlib import Path
 
+import backgrounds
 import colours
 import gradients
 import readable
 import shades
+import theme_files
 import window_parts
 
 import oncord_api
 import paths
+import settings_store
 from files import write_atomic
 from logs import log
 
@@ -287,9 +290,10 @@ NAMED = {
 }
 
 MAX_VALUE = 1000  # characters
+MOST_DECLARATIONS = 20000
 MAX_LINKS = 200  # variables that lead to each other, one after another
 
-_NUM = r"[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?"
+_NUM = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?"
 
 
 def _channel(text, scale):
@@ -326,7 +330,7 @@ def _args(inner):
 
 
 def _byte(x):
-    return max(0, min(255, round(x * 255)))
+    return round(max(0.0, min(1.0, x)) * 255)  # x can be infinite
 
 
 def parse_color(value):
@@ -363,14 +367,6 @@ def parse_color(value):
     return _byte(r) << 24 | _byte(g) << 16 | _byte(b) << 8 | _byte(a)
 
 
-def declarations(css):
-    """The custom properties in order: [(name without --, value)]."""
-    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
-    return [
-        (m.group(1).lower(), m.group(2).strip()) for m in re.finditer(r"--([a-z0-9_-]+)\s*:\s*([^;{}]*)", css, re.I)
-    ]
-
-
 def resolve(value, defined, known, depth=0):
     """Puts in var(--x) and var(--x, fallback). None if one isn't there, they lead back to each other, or the value
     gets too long. known: filled in here."""
@@ -387,11 +383,11 @@ def resolve(value, defined, known, depth=0):
     for _ in range(10):
         if len(value) > MAX_VALUE:
             return None
-        new = re.sub(r"var\(\s*--([a-z0-9_-]+)\s*(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)", sub, value, flags=re.I)
+        new = re.sub(r"var\(\s*--([a-z0-9_-]+)\s*(?:,([^()]*(?:\([^()]*\)[^()]*)?))?\)", sub, value, flags=re.I)
         if new == value:
             break
         value = new
-    return None if "var(" in value.lower() else value
+    return None if len(value) > MAX_VALUE or "var(" in value.lower() else value
 
 
 def tokens_for(name):
@@ -402,7 +398,7 @@ def tokens_for(name):
 
 def compile_css(css):
     """{"colors": {token: 0xRRGGBBAA}}. Variables that aren't a colour or a token are skipped."""
-    decls = declarations(css)
+    decls = theme_files.declarations(" ".join(theme_files.split_comments(css)))[:MOST_DECLARATIONS]
     defined = dict(decls)
     colors, known, found = {}, {}, {}
     for name, value in decls:
@@ -436,7 +432,7 @@ def _known(colors):
     return {t: value for t, value in colors.items() if t.removeprefix("@") in known}
 
 
-state = {"mtime": None, "colors": {}, "merged": None, "written": None}
+state = {"mtime": None, "again": False, "read": None, "colors": {}, "merged": None, "pictures": "", "written": None}
 _lock = threading.Lock()
 _logged = set()
 
@@ -486,26 +482,76 @@ def layer_colors():
     return colors
 
 
-def sync():
+def _read_css():
+    """Only if it changed since the last time."""
+    try:
+        st = CSS.stat()
+        stamp = st.st_mtime_ns, st.st_size, st.st_ino
+        known = stamp == state["mtime"]
+        if known and not state["again"]:
+            return
+        # just saved: a second save could have the same time
+        again = abs(time.time_ns() - st.st_mtime_ns) < settings_store.FRESH
+        raw = theme_files.read(CSS, theme_files.MOST_OWN)
+        if not known or hash(raw) != state["read"]:
+            state["colors"] = own_file_colors(raw)
+        state.update(mtime=stamp, again=again, read=hash(raw))
+    except FileNotFoundError:
+        state.update(mtime=None, colors={})
+    except OSError:
+        log_once("quickcss.css could not be read")
+
+
+def with_picks(picks):
+    """The palette if those (colours.tokens()) were the picked colours, also while QuickCSS is off."""
     with _lock:
         colors = layer_colors()
+        _read_css()
+        window_parts.put_over(colors, state["colors"])
+    window_parts.put_over(colors, _known(picks))
+    return readable.fill_in(colors)
+
+
+def own_file_colors(raw):
+    if len(raw) > theme_files.MOST_OWN:
+        oncord_api.notify("quickcss.css is over 4 MB, so it isn't used")
+        return {}
+    try:
+        return theme_files.in_time(compile_css, raw.decode("utf-8", errors="replace"))["colors"]
+    except theme_files.TooSlow:
+        oncord_api.notify("quickcss.css takes too long to read, so it isn't used")
+    except Exception:
+        log_once("quickcss.css could not be read")
+    return {}
+
+
+def sync():
+    with _lock:
+        if theme_files.paused():
+            state.update(mtime=None, colors={}, merged=None, pictures="")
+            write_palette("")
+            return
+        colors, pictures = layer_colors(), ""
         if not enabled():
             state["mtime"] = None
         else:
+            pictures = backgrounds.lines()
             try:
                 ensure_file()
-                mtime = CSS.stat().st_mtime_ns
-                if mtime != state["mtime"]:
-                    css = CSS.read_text(encoding="utf-8", errors="replace")
-                    state.update(mtime=mtime, colors=compile_css(css)["colors"])
             except OSError:
                 log_once("quickcss.css could not be read")
+            _read_css()
             window_parts.put_over(colors, state["colors"])
             window_parts.put_over(colors, _known(colours.tokens()))
-        if colors != state["merged"] or not PALETTE.exists():  # twice a second, and filling in takes a while
+        # twice a second, and filling in takes a while
+        if colors != state["merged"] or pictures != state["pictures"] or not PALETTE.exists():
             merged = dict(colors)
-            write_palette(palette_text(_known(readable.fill_in(colors))))
-            state["merged"] = merged
+            write_palette(palette_text(_known(readable.fill_in(colors))) + pictures)
+            state.update(merged=merged, pictures=pictures)
+
+
+def on_cdn(req):
+    return backgrounds.answer(req)
 
 
 def watch(interval=0.5):

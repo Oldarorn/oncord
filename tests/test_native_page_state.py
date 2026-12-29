@@ -82,7 +82,7 @@ def test_page_state():
             "%Plain\t*\tplugin\tPlain\t\t0\n"
             "%Later\t*\tlocked\tLater\tChat\t1\t0\tLine 3: invalid syntax\n"
             "%Gone\t*\tplugin\tNo such plugin\tChat\t1\n"
-            "@show_dm\t0\tThe oncord DM\tA DM with switches\n"
+            "@auto_update\t0\tUpdate automatically\tInstalls new versions\n"
             "%More\tcount\tnumber\t5\tHow many\tReactions shown\t\n"
             "%Folders\ticon\tselect\talways\tFolder icon\t\talways=Always|never=Never\n"
             "%Bare\tkey\tbool\t1\n"
@@ -98,7 +98,7 @@ def test_page_state():
         "P Plain|Plain||No restart|1|0|0|",
         "P Later|Later|Chat|x|0|1|1|Line 3: invalid syntax",
     ], lines
-    assert lines[4] == "O show_dm|The oncord DM|A DM with switches|0", lines
+    assert lines[4] == "O auto_update|Update automatically|Installs new versions|0", lines
     assert lines[5:8] == [
         "S More|count|number|5|How many|Reactions shown|",
         "S Folders|icon|select|always|Folder icon||always=Always|never=Never",
@@ -140,6 +140,10 @@ static void colour_open(void) {}
 static void colour_follow(void) {}
 static void colour_reset(size_t i) { (void)i; }
 static void colour_click(size_t i, size_t act) { (void)i, (void)act; }
+static void colour_part_open(size_t part) { (void)part; }
+static int colour_part_first;
+#define EDIT_CAN 0
+#define EDIT_START() ((void)0)
 """
     + function(STRINGS, "whole_chars")
     + "\n"

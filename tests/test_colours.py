@@ -14,6 +14,7 @@ os.environ["ONCORD_NO_NATIVE_BRIDGE"] = "1"
 sys.path.insert(0, str(ROOT / "core"))
 import colours
 import shades
+import window_parts
 
 import backup
 import oncord  # noqa: F401
@@ -53,9 +54,9 @@ def test_parts():
         assert name and text and lead in tokens and tokens.keys() <= Q.TOKEN_SET, name
         assert not seen & tokens.keys(), name  # one part per token, so the order they're picked in doesn't matter
         seen |= tokens.keys()
-    colours._save(dict.fromkeys(colours.PARTS, "2a1f3d"))
+    colours.save(dict.fromkeys(colours.PARTS, "2a1f3d"))
     assert colours.tokens().keys() <= Q.TOKEN_SET
-    colours._save({})
+    colours.save({})
 
 
 def test_picking():
@@ -86,10 +87,11 @@ def test_picking():
 
 
 def test_only_one_part():
-    assert len(colours.REGIONS) == 5 and not set(colours.REGIONS) & set(colours.PARTS)
+    assert len(colours.ONLY) == 6 and not set(colours.ONLY) & set(colours.PARTS)
+    regions = [region for *_rest, own in colours.ONLY.values() for region in own]
+    assert sorted(regions) == sorted(window_parts.REGIONS)
     before = palette()
-    keys = [k for k in shown() if k in colours.PARTS or k in colours.REGIONS]
-    assert keys[:6] == ["chat", "members", "threads", "lists", "servers", "channels"], keys
+    assert [k for k in shown() if k in colours.ONLY] == list(colours.ONLY)
     click("servers\t#0a0b0c", "members\t#0d0e0f")
     now = palette()
     assert {t: now[t] for t in now.keys() - before.keys()} == {"&rail": "0a0b0cff", "&members": "0d0e0fff"}
@@ -106,15 +108,52 @@ def test_only_one_part():
     click("chat\t#333333")
     assert "&thread" not in palette() and palette()["&members"] == "0d0e0fff"
 
-    # a gradient has the whole window, and Reset takes them away
+    # the parts go over a gradient behind all of Discord, and Reset takes them away
     click("gradient\taurora")
-    assert "&rail" not in palette() and "servers" not in shown()
+    assert palette()["&rail"] == "0a0b0cff" and "@background-base-lower" in palette() and "&thread" not in palette()
     click("gradient\t", "servers\t")
     assert palette()["&rail"] == "111111ff"
     Q.CSS.write_bytes(MINE.encode())
     Q.state["mtime"] = None
     click("set\t")
     assert palette() == before
+
+
+def test_one_parts_gradient():
+    before = palette()
+    click("messages\t#101112", "messages:gradient\tlagoon")
+    now, rows = palette(), shown()
+    line = "0e3949ff 7067 7075 0d2540@0 0e4d52@1000"
+    assert {t: now[t] for t in now.keys() - before.keys()} == {"&main": line, "&header": line}
+    assert rows["messages:gradient"] == "lagoon" and rows["messages:gradient2"] == "0e4d52" and rows["gradient"] == ""
+    assert "members:gradient_angle" not in rows and "messages:reset" in rows and "members:reset" not in rows
+
+    click(
+        "messages:gradient_angle\t180",
+        "messages:gradient_count\t3",
+        "messages:gradient1\t#010203",
+        "members:gradient\tember",
+    )
+    now = palette()
+    assert now["&main"].split()[1:4] == ["-5", "10000", "010203@0"] and now["&main"].count("@") == 3
+    assert now["&members"].count("@") == 2 and colours.gradient() is None
+    for bad in (
+        "nope:gradient\tlagoon",
+        "threads:gradient_angle\t90",
+        "messages:gradient\tnope",
+        "messages:nope\t1",
+        ":gradient\tlagoon",
+    ):
+        click(bad)
+    assert palette() == now
+
+    # a colour takes the gradient's place, and "Reset This Part" leaves the others
+    click("messages\t#101112")
+    assert palette()["&main"] == palette()["&header"] == "101112ff" and shown()["messages:gradient"] == ""
+    click("messages:gradient\tlagoon", "messages:reset\tall")
+    assert "&main" not in palette() and "messages" not in colours.picked() and "&members" in palette()
+    click("set\t")
+    assert palette() == before and "members:reset" not in shown()
 
 
 def test_sets():
@@ -173,9 +212,32 @@ def test_backup():
     click("set\trose")
     saved = backup.export_settings()
     click("set\t", "chat\t000000")
-    ok, text = backup.import_settings(saved)
+    ok, text = backup.import_settings(backup.read(saved)[0])
     assert ok, text
     assert colours.picked() == colours.set_colours("rose") and Q.CSS.read_bytes() == MINE.encode()
+
+
+def test_from_028():
+    """There a gradient hid the colours of single parts, so they go once. Later ones stay."""
+    gradient = {"set": "aurora", "angle": 135, "colours": ["0b3038", "102040"]}
+    mine = {"text": "eeeeee", "members": "ff0000", "account": "00ff00"}
+
+    def old(**own):
+        settings_store.edit_settings(lambda data: data.update(config={"QuickCSS": own}))
+        colours.start()
+        return colours.picked()
+
+    assert old(gradient=gradient, colours=mine) == {"text": "eeeeee"} and colours.gradient()
+    click("members\t#0000ff")
+    colours.start()
+    assert colours.picked() == {"text": "eeeeee", "members": "0000ff"}
+    # without a gradient they were seen. One that comes later goes under them
+    assert old(colours=mine) == mine
+    click("gradient\taurora")
+    colours.start()
+    assert colours.gradient() and colours.picked() == mine
+    colours.save(None, colours.GRADIENT)
+    colours.save({})
 
 
 def test_broken_settings():
@@ -216,6 +278,7 @@ if __name__ == "__main__":
         test_parts,
         test_picking,
         test_only_one_part,
+        test_one_parts_gradient,
         test_sets,
         test_switch,
         test_order,

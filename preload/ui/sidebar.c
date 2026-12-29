@@ -64,10 +64,15 @@ static struct {
 static uint8_t page_click[0x100];
 static int page_click_opens = PAGE_CONNECTED_APPS;
 static click_fn page_click_call;
+static int page_click_state = -1;   // where the handle of the settings state is in it, -1: not found
 static struct dyn_vtable menu_vtable;   // Log Out's closure layout, our call, no drop
-// The settings state's page byte, found from the sidebar's render (oncord_row_seen)
+// The settings state's page byte, found from the sidebar's render (oncord_row_seen). Phoenix frees it when
+// Settings close, and nobody tells: only for that render and for a click on a row. Else last_page
 volatile uintptr_t oncord_page_byte;
-static uint8_t *sidebar_self;   // with layout.h's state_is_self
+static uint8_t *sidebar_self;   // with layout.h's state_is_self, during the render
+
+// Are the Settings whose rows we saw last still there? -1: can't be told
+static int settings_alive(void) { return page_click_state < 0 ? -1 : entity_alive(page_click + page_click_state); }
 
 static void name_page(int ours) {
     page_is_ours = ours;
@@ -77,8 +82,9 @@ static void name_page(int ours) {
 static void page_reset(void);
 static void page_left(void);
 static void on_menu_click(uint64_t *tab, void *event, void *window, void *app) {
-    if (!page_click_call || !oncord_page_byte || *tab >= NTABS) return;
+    if (!page_click_call || !oncord_page_byte || *tab >= NTABS || !settings_alive()) return;
     page_click_call(page_click, event, window, app);
+    if (!settings_alive()) return;
     volatile uint8_t *page = (volatile uint8_t *)oncord_page_byte;
     LOG("menu: tab %d, page %d\n", (int)*tab, *page);
     if (*page != page_click_opens) return;
@@ -86,6 +92,7 @@ static void on_menu_click(uint64_t *tab, void *event, void *window, void *app) {
     page_reset();
     name_page(1);
     *page = (uint8_t)our_page;
+    last_page = our_page;   // the page can be drawn before the sidebar
 }
 
 // Some accounts have Discord's own "Phoenix" row. From oncord's page the open page wouldn't change,
@@ -94,7 +101,7 @@ static struct dyn_vtable own_vtable;
 static click_fn own_click;
 static void on_own_click(void *self, void *event, void *window, void *app) {
     volatile uint8_t *page = (volatile uint8_t *)oncord_page_byte;
-    if (page && page_is_ours && *page == our_page) *page = PAGE_CONNECTED_APPS;
+    if (page && settings_alive() && page_is_ours && *page == our_page) *page = PAGE_CONNECTED_APPS;
     page_left();
     own_click(self, event, window, app);
 }
@@ -196,11 +203,16 @@ static void add_entries(struct entries *v) {
         }
     const uint8_t *from = row_to_borrow(v), *data;
     page_click_call = NULL;
+    page_click_state = -1;
     if (from) {
         const struct dyn_vtable *vt = row_click(from, &data);
         memcpy(page_click, data, vt->size);
         page_click_opens = row_page(from);
         page_click_call = (click_fn)CODE(vt->call);
+        for (size_t i = 0; page_click_state < 0 && i + sizeof(struct entity) <= vt->size; i += 8)
+            if (entity_alive(page_click + i)) page_click_state = (int)i;
+        static int told;
+        if (!told++) LOG("sidebar: the settings state's handle is at %d of a row's click\n", page_click_state);
     }
     for (size_t i = 0; i < v->len; i++)
         if (row_page(v->ptr + i * ENTRY_SIZE) == our_page) own_row(v->ptr + i * ENTRY_SIZE);

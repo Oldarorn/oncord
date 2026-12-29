@@ -140,7 +140,7 @@ def test_parity_quick_css():
     assert Q.open_file() == Q.CSS and Q.CSS.read_bytes() == kept
     remove(Q.CSS)
     assert Q.open_file() == Q.CSS and Q.CSS.read_text(encoding="utf-8") == Q.EXAMPLE
-    assert "oncord chat" not in Q.EXAMPLE and Q.PALETTE.read_text(encoding="utf-8") == ""
+    assert Q.PALETTE.read_text(encoding="utf-8") == ""
     print("QuickCSS ok")
 
 

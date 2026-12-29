@@ -48,7 +48,9 @@ enum {
     ACT_SWATCH = ACT_COLOUR,   // + the place in the grid
     ACT_STEP = 0x7800,         // + channel * 4 + step
     ACT_LEVEL = 0x7900,        // + channel * 16 + place on the bar
-    ACT_END = 0x7a00
+    ACT_PART = 0x7a00,         // + a part of Discord, as in COLOUR_PARTS
+    ACT_EDITING = 0x7a10,
+    ACT_END = 0x7a11
 };
 #define SETTING 0x14000   // + its index (plugins from 0, OPTION + an option's)
 #define DRIFT_STEP_MS 100

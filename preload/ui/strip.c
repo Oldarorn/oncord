@@ -75,15 +75,18 @@ enum {
     STRIP_BUTTON = 3
 };
 // Discord's own label is always black, so its button is a wide blank one, cut to the size of ours,
-// which lies over it. At 200 % a small window has no room for the space beside the words.
+// which lies over it. In a small window the words get a second line, higher than Discord's button:
+// the box behind both is as white.
 #define BLANK_WIDTH 400.0f
+#define LETTER_WIDTH 6.8f   // about: what's left is space beside the words
 static void *view_strip_button(const char *id, const char *label, int action, void *style) {
     void *blank = ADD(ROW(NEW()), DO(FLEX_1, view_button(id, " ", BRIGHT, NULL, action, style)));
     blank = DO(FLEX_NONE, F(MIN_W, blank, ZOOMED(BLANK_WIDTH)));
-    void *words = DO(FLEX_NONE, GAP(DO(ITEMS_CENTER, ROW(NEW())), ZOOMED(ZOOMED(1) > 1.9f ? 6 : 16)));
-    words = ADD(ADD_FIXED(ADD(words, NEW()), DO(FLEX_NONE, view_styled(label, STRIP_BUTTON, SKIES[oncord_tab].sky))), NEW());
-    void *box = DO(OVERFLOW_HIDDEN, F(ROUNDED, ROW(NEW()), 8));
-    return ADD_FIXED(ADD_FIXED(box, blank), F(NODE_MARGIN_LEFT, words, -ZOOMED(BLANK_WIDTH)));
+    void *words = DO(FLEX_1, DO(JUSTIFY_CENTER, DO(ITEMS_CENTER, ROW(NEW()))));
+    words = ADD(words, view_styled(label, STRIP_BUTTON, SKIES[oncord_tab].sky));
+    void *box = DO(OVERFLOW_HIDDEN, F(ROUNDED, U(BG, DO(ITEMS_CENTER, ROW(NEW())), WHITE), 8));
+    box = ADD(ADD_FIXED(box, blank), F(NODE_MARGIN_LEFT, words, -ZOOMED(BLANK_WIDTH)));
+    return view_wide(box, ZOOMED(LETTER_WIDTH * (float)strlen(label) + 24), 0);
 }
 
 static void *view_strip(const char *bunny, const char *title, const char *line, void *button, void *style) {
@@ -94,16 +97,17 @@ static void *view_strip(const char *bunny, const char *title, const char *line, 
     }
     float zoom = ZOOMED(1), side = zoom > 1 ? 80 / zoom : 80;
     void *words = GAP(COL(NEW()), 2);
-    words = ADD(words, view_styled(title, STRIP_TITLE, WHITE));
+    words = ADD(words, view_styled(title, zoom > 1.9f ? HEADING_STYLE : STRIP_TITLE, WHITE));
     if (line[0]) words = ADD(words, view_styled(line, STRIP_LINE, WHITE));
     words = ADD(words, F(SIZE, NEW(), ZOOMED(STRIP_CLOUDS) - 10));
     void *left = GAP(DO(ITEMS_CENTER, ROW(NEW())), 12);
-    left = ADD(ADD(left, view_picture(bunny_face(bunny), side, sky_left() > 0)), F(MIN_W, DO(FLEX_1, words), 0));
+    left = ADD(DO(FLEX_WRAP, left), view_picture(bunny_face(bunny), side, sky_left() > 0));
+    left = ADD_FIXED(left, view_share(words, ZOOMED(90)));   // a title of one long word goes below the bunny
     void *front = GAP(DO(ITEMS_CENTER, DO(FLEX_WRAP, F(PAD, ROW(NEW()), 8))), 12);
     // from 175 % on, a small window has no 260 px, and at 200 % no 180
     float least = zoom > 1.6f ? 180 : 260;
     if (zoom > 1.9f) least = 140;
-    front = ADD_FIXED(front, F(MIN_W, DO(FLEX_1, left), ZOOMED(least)));
+    front = ADD_FIXED(front, view_share(left, ZOOMED(least)));
     if (button) front = ADD(front, F(PAD, ADD(ROW(NEW()), button), 8));
     return view_sky(front, STRIP_HEIGHT);
 }

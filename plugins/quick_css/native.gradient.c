@@ -61,31 +61,39 @@ static struct hsla gr_hsla(uint32_t rgb) {
     return (struct hsla){c[0], c[1], c[2], c[3]};
 }
 
+static void gr_steps(struct gradient *g) {
+    g->steps = 1;
+    for (int k = 0; k < g->n - 1; k++)
+        for (int c = 0; c < 3; c++) {
+            float step = gr_abs(gr_channel(g->c[k], (float)(c * 8 % 12)) - gr_channel(g->c[k + 1], (float)(c * 8 % 12))) * 255;
+            g->steps = gr_max(g->steps, step / gr_max(g->at[k + 1] - g->at[k], 0.0001f));
+        }
+}
+
 // s: the rest of a line, "x y rrggbb@place rrggbb@place ...". x and y: which way, in 1/10000. The
 // places are in 1/1000 of the way.
-static void gr_read(const char *s, uint32_t rgba) {
+static int gr_parse(const char *s, uint32_t rgba, struct gradient *out) {
     const char *y = strchr(s, ' ');
-    if (ngradients == GRADIENTS || !y) return;
+    if (!y) return 0;
     struct gradient g = {.rgb = rgba >> 8, .light = gr_hsla(rgba >> 8).l, .x = atoi(s) / 10000.0f, .y = atoi(y + 1) / 10000.0f};
     float long_ = g.x * g.x + g.y * g.y;
-    if (!(long_ > 0.99f && long_ < 1.01f)) return;
+    if (!(long_ > 0.99f && long_ < 1.01f)) return 0;
     for (s = strchr(y + 1, ' '); s && g.n < GRADIENT_STOPS; s = strchr(s + 1, ' ')) {
         char *end;
         unsigned long long rgb = strtoull(s + 1, &end, 16);
-        if (end != s + 7 || *end != '@') return;
+        if (end != s + 7 || *end != '@') return 0;
         float at_ = atoi(end + 1) / 1000.0f;
-        if (at_ < -10 || at_ > 10 || (g.n && at_ < g.at[g.n - 1])) return;
+        if (at_ < -10 || at_ > 10 || (g.n && at_ < g.at[g.n - 1])) return 0;
         g.c[g.n] = gr_hsla((uint32_t)rgb);
         g.at[g.n++] = at_;
     }
-    if (g.n < 2) return;
-    g.steps = 1;
-    for (int k = 0; k < g.n - 1; k++)
-        for (int c = 0; c < 3; c++) {
-            float step = gr_abs(gr_channel(g.c[k], (float)(c * 8 % 12)) - gr_channel(g.c[k + 1], (float)(c * 8 % 12))) * 255;
-            g.steps = gr_max(g.steps, step / gr_max(g.at[k + 1] - g.at[k], 0.0001f));
-        }
-    gradients[ngradients++] = g;
+    if (g.n < 2) return 0;
+    gr_steps(&g);
+    *out = g;
+    return 1;
+}
+static void gr_read(const char *s, uint32_t rgba) {
+    if (ngradients < GRADIENTS && gr_parse(s, rgba, &gradients[ngradients])) ngradients++;
 }
 
 static const struct gradient *gr_of(struct hsla c) {
@@ -99,9 +107,10 @@ static const struct gradient *gr_of(struct hsla c) {
     return NULL;
 }
 
-static float gr_along(const struct gradient *g, const float size[2], float x, float y) {
-    float len = gr_abs(size[0] * g->x) + gr_abs(size[1] * g->y);
-    return ((x - size[0] / 2) * g->x + (y - size[1] / 2) * g->y) / len + 0.5f;
+// in: the place it goes across, x, y, width and height. The window, or one part of it
+static float gr_along(const struct gradient *g, const float in[4], float x, float y) {
+    float len = gr_abs(in[2] * g->x) + gr_abs(in[3] * g->y);
+    return ((x - in[0] - in[2] / 2) * g->x + (y - in[1] - in[3] / 2) * g->y) / len + 0.5f;
 }
 
 static struct hsla gr_there(const struct gradient *g, float t, float alpha) {
@@ -122,11 +131,11 @@ static struct hsla gr_there(const struct gradient *g, float t, float alpha) {
 // Phoenix writes into the box it's given
 static void gr_put(uint8_t *window, struct quad q) { orig_paint_quad(window, &q); }
 
-static void gr_paint(uint8_t *window, const struct quad *q, const struct gradient *g, const float size[2]) {
+static void gr_paint(uint8_t *window, const struct quad *q, const struct gradient *g, const float in[4]) {
     // the shader measures a box corner to corner: its angle depends on the box's shape, ours mustn't
     float angle = (q->w > q->h ? gr_angle(g->y * q->w / q->h, g->x) : gr_angle(g->y, g->x * q->h / q->w)) + 90;
-    float len = gr_abs(size[0] * g->x) + gr_abs(size[1] * g->y), side = gr_abs(g->x) > gr_abs(g->y) ? q->w : q->h;
-    float mid = gr_along(g, size, q->x + q->w / 2, q->y + q->h / 2);
+    float len = gr_abs(in[2] * g->x) + gr_abs(in[3] * g->y), side = gr_abs(g->x) > gr_abs(g->y) ? q->w : q->h;
+    float mid = gr_along(g, in, q->x + q->w / 2, q->y + q->h / 2);
     float half = (gr_abs(q->w * g->x) + gr_abs(q->h * g->y)) / 2 / len;
     int first = 0, last = g->n - 2;
     while (first < last && g->at[first + 1] <= mid - half) first++;
@@ -149,14 +158,37 @@ static void gr_paint(uint8_t *window, const struct quad *q, const struct gradien
     }
 }
 
+// A number Phoenix never has for a box (none at all, or endless) must not get into our sums
+#define BOX_FAR 10000000
+static int box_is_sane(float x, float y, float w, float h) {
+    return gr_abs(x) < BOX_FAR && gr_abs(y) < BOX_FAR && gr_abs(w) < BOX_FAR && gr_abs(h) < BOX_FAR;
+}
+
 // Without a graphics card a gradient costs about five times as much as one colour, for which
 // Phoenix has a short cut. So there a big box is many small ones in one colour each. Only the
 // corners and the lines around it are drawn as above. 1: done.
 #define PIECES_FROM 20000   // px of a box: a smaller one isn't worth it
 #define PIECES_STEPS 128    // more colours than this: pieces that are two or more steps apart
-static int gr_paint_pieces(uint8_t *window, const struct quad *q, const struct gradient *g, const float size[2], int border) {
-    float seen;
+#define PIECES_MOST 2000    // for one gradient over the whole window: Aurora needs 1800
+#define PIECES_SMALL 250    // the least a small part gets
+// A steep gradient gets wider steps, so that no colours make Discord slow. It goes by where the gradient is, not by
+// the box, as all boxes in it have to fit together.
+static float pieces_steps(const struct gradient *g, const float in[4], const float size[2]) {
+    float wide = in[0] > 0 || in[1] > 0 ? in[2] : gr_max(in[2], size[0]);   // the server list's box is the whole window
+    float most = PIECES_SMALL + (PIECES_MOST - PIECES_SMALL) * gr_min(1, wide * in[3] / gr_max(size[0] * size[1], 1));
+    float len = gr_abs(in[2] * g->x) + gr_abs(in[3] * g->y), range = g->at[g->n - 1] - g->at[0], steps = gr_min(g->steps, PIECES_STEPS);
+    for (; steps > 2; steps *= 0.95f) {
+        float rows = in[3] / gr_max(8, gr_min(len / gr_max(gr_abs(g->y) * steps, 0.0001f), size[1])) + 1;
+        if (rows * (gr_min(wide * gr_abs(g->x) * steps / len, range * steps + 1) + 1) <= most) break;
+    }
+    return steps;
+}
+static int gr_paint_pieces(uint8_t *window, const struct quad *q, const struct gradient *g, const float in[4], int border) {
+    float seen, size[2];
     memcpy(&seen, window + WINDOW_OPACITY, sizeof seen);
+    memcpy(size, window + WINDOW_SIZE, sizeof size);
+    for (int i = 0; i < 4; i++)
+        if (!(q->round[i] < BOX_FAR) || !(q->widths[i] < BOX_FAR)) return 0;
     // they overlap, which would show while something fades in. A hard edge between two colours
     // needs the real thing
     if (!(q->w * q->h >= PIECES_FROM) || !(q->solid.a > 0.999f) || !(seen > 0.999f) || g->steps > PIECES_STEPS * 4) return 0;
@@ -167,21 +199,24 @@ static int gr_paint_pieces(uint8_t *window, const struct quad *q, const struct g
 
     float x0 = gr_max(q->x, 0), x1 = gr_min(q->x + q->w, size[0]);
     float y0 = gr_max(edge > 0 ? q->y + edge - 1 : q->y, 0), y1 = gr_min(edge > 0 ? q->y + q->h - edge + 1 : q->y + q->h, size[1]);
-    float steps = gr_min(g->steps, PIECES_STEPS), len = gr_abs(size[0] * g->x) + gr_abs(size[1] * g->y);
+    float steps = pieces_steps(g, in, size), len = gr_abs(in[2] * g->x) + gr_abs(in[3] * g->y);
     float along = g->x * steps / len, down = gr_abs(g->y) * steps / len;
     float high = (float)(int)gr_max(8, gr_min(1 / gr_max(down, 0.0001f), size[1]));
+    // before its first and after its last colour nothing changes: one piece to the end
+    int lo = (int)(g->at[0] * steps + 5000) - 5001, hi = (int)(g->at[g->n - 1] * steps + 5001) - 5000;
     struct quad p = *q;
     p.border.a = 0;
     memset(p.widths, 0, sizeof p.widths);
     memset(p.round, 0, sizeof p.round);
     for (float y = y0 > 0 ? (float)(int)(y0 / high) * high : 0; y < y1; y += high) {   // rows at the same places in every box
-        float at0 = gr_along(g, size, 0, y + high / 2) * steps;
+        float at0 = gr_along(g, in, 0, y + high / 2) * steps;
         float x = x0;
         int k = (int)(at0 + x0 * along + 1000) - 1000;
+        if (along > 0 ? k < lo : k > hi) k = along > 0 ? lo : hi;
         p.y = gr_max(y, y0);
         p.h = gr_min(y + high + 1, y1) - p.y;
         while (x < x1) {
-            float next = gr_abs(along) < 0.0001f ? x1 : ((float)(along > 0 ? k + 1 : k) - at0) / along;
+            float next = gr_abs(along) < 0.0001f || (along > 0 ? k >= hi : k <= lo) ? x1 : ((float)(along > 0 ? k + 1 : k) - at0) / along;
             next = next < x1 ? (float)(int)(next + 0.5f) : x1;
             if (next > x) {
                 p.solid = gr_there(g, ((float)k + 0.5f) / steps, 1);
@@ -206,49 +241,129 @@ static int gr_paint_pieces(uint8_t *window, const struct quad *q, const struct g
     p = *q;
     p.h = edge;
     p.round[2] = p.round[3] = p.widths[2] = 0;
-    gr_paint(window, &p, g, size);
+    gr_paint(window, &p, g, in);
     p = *q;
     p.y = q->y + q->h - edge;
     p.h = edge;
     p.round[0] = p.round[1] = p.widths[0] = 0;
-    gr_paint(window, &p, g, size);
+    gr_paint(window, &p, g, in);
+    return 1;
+}
+
+// Between two colours the shader doesn't go straight: it mixes their sRGB curves and turns that back
+static float gr_curve(float v) { return v * (v * (v * 0.305306f + 0.682171f) + 0.012523f); }
+static float gr_uncurve(float v) {
+    float lo = 0, hi = 1;
+    for (int i = 0; i < 14; i++) {
+        float mid = (lo + hi) / 2;
+        if (gr_curve(mid) < v) lo = mid;
+        else hi = mid;
+    }
+    return (lo + hi) / 2;
+}
+
+// What gr_paint shows there. first: the first of the colours it starts from; only that step is curved
+static struct hsla gr_shown(const struct gradient *g, float t, int first) {
+    if (software() || t <= g->at[first] || t >= g->at[first + 1]) return gr_there(g, t, 1);
+    float p = (t - g->at[first]) / (g->at[first + 1] - g->at[first]);
+    uint32_t rgb = 0;
+    for (int c = 0; c < 3; c++) {
+        float a = gr_uncurve(gr_channel(g->c[first], (float)(c * 8 % 12))), b = gr_uncurve(gr_channel(g->c[first + 1], (float)(c * 8 % 12)));
+        rgb = rgb << 8 | (uint32_t)(gr_min(gr_curve(a + (b - a) * p), 1) * 255 + 0.5f);
+    }
+    return gr_hsla(rgb);
+}
+
+// A box that fades in from the top or the bottom, as above the chat bar, is one colour from side to
+// side. The gradient isn't: so it's cut into columns, each in the colour of its place. 1: done.
+#define FADE_MOST 64
+#define FADE_FAR 100000   // px: no window ends there
+#define FADE_GRID 4   // px: whole pixels at 125, 150 and 175 % too, or a line shows between two
+static int gr_paint_fade(uint8_t *window, const struct quad *q, const struct gradient *g, const float in[4]) {
+    float up = q->angle < 0 ? -q->angle : q->angle, y = q->y + q->h / 2;
+    if (gr_abs(up - 180) > 0.5f && up > 0.5f && gr_abs(up - 360) > 0.5f) return 0;
+    for (int i = 0; i < 4; i++)
+        if (q->round[i] > 0 || (q->border.a > 0 && q->widths[i] > 0)) return 0;
+    float from = gr_along(g, in, q->x, y), to = gr_along(g, in, q->x + q->w, y), lo = g->at[0], hi = g->at[g->n - 1];
+    float parts_ = gr_abs(gr_max(lo, gr_min(hi, to)) - gr_max(lo, gr_min(hi, from))) * g->steps / 2;
+    int n = (int)gr_min(parts_, FADE_MOST);
+    if (n < 2 || !(q->x >= 0) || !(q->x + q->w <= FADE_FAR)) return 0;
+    int first = 0;
+    while (first < g->n - 2 && g->at[first + 1] <= gr_min(from, to)) first++;
+    float step = (float)((int)(q->w / (float)n / FADE_GRID) + 1) * FADE_GRID, end = q->x + q->w;
+    float x = q->x;
+    for (int k = 0; k <= FADE_MOST && x < end; k++) {
+        float next = k == FADE_MOST ? end : gr_min((float)((int)(x / step) + 1) * step, end);
+        struct quad p = *q;
+        p.x = x;
+        p.w = next - x;
+        struct hsla c = gr_shown(g, gr_along(g, in, x + p.w / 2, y), first);
+        c.a = q->c0.a, p.c0 = c;
+        c.a = q->c1.a, p.c1 = c;
+        gr_put(window, p);
+        x = next;
+    }
     return 1;
 }
 
 #include "native.parts.c"
+#include "native.picture.c"
 #include "native.nitro.c"
 
-static void paint_quad_hook(uint8_t *window, struct quad *q) {
-    struct quad own;
-    int nitro_does = nitro_on ? nitro_paint(window, q, &own) : 0;
-    if (nitro_does < 0) return;
-    if (nitro_does) q = &own;
-    else if (nparts && q->kind <= 1 && parts_paint(window, q, &own)) q = &own;
-    if (!ngradients || q->kind > 1 || !(q->w > 0) || !(q->h > 0)) {
+// g, in: the gradient of the part this box is the background of, if it has its own
+static void paint_box(uint8_t *window, struct quad *q, const struct gradient *g, const float in[4]) {
+    if ((!g && !ngradients) || q->kind > 1 || !(q->w > 0) || !(q->h > 0) || !box_is_sane(q->x, q->y, q->w, q->h) ||
+        (g && !box_is_sane(in[0], in[1], in[2], in[3]))) {
         orig_paint_quad(window, q);
         return;
     }
-    float size[2];
-    memcpy(size, window + WINDOW_SIZE, sizeof size);
+    float all[4] = {0};
+    memcpy(all + 2, window + WINDOW_SIZE, 8);
     int border = q->border.a > 0 && (q->widths[0] > 0 || q->widths[1] > 0 || q->widths[2] > 0 || q->widths[3] > 0);
-    const struct gradient *edge = border ? gr_of(q->border) : NULL;
-    const struct gradient *g = q->kind || !(q->solid.a > 0) ? NULL : gr_of(q->solid);
-    const struct gradient *from = q->kind ? gr_of(q->c0) : NULL, *to = q->kind ? gr_of(q->c1) : NULL;
-    if (!(size[0] >= 1 && size[1] >= 1 && size[0] < 100000 && size[1] < 100000) || (!edge && !g && !from && !to)) {
+    const struct gradient *edge = border ? gr_of(q->border) : NULL, *own = g, *from = NULL, *to = NULL;
+    if (q->kind) {
+        from = own ? own : gr_of(q->c0);
+        to = own ? own : gr_of(q->c1);
+        g = NULL;
+    } else if (!(q->solid.a > 0)) g = NULL;
+    else if (!own) g = gr_of(q->solid);
+    if (!own) in = all;
+    if (!(all[2] >= 1 && all[3] >= 1 && all[2] < 100000 && all[3] < 100000) || !(in[2] >= 1) || !(in[3] >= 1) || (!edge && !g && !from && !to)) {
         orig_paint_quad(window, q);
         return;
     }
     struct quad p = *q;
-    float t = edge || from || to ? gr_along(edge ? edge : from ? from
-                                                               : to,
-                                       size, q->x + q->w / 2, q->y + q->h / 2)
-                                 : 0;
-    if (edge) p.border = gr_there(edge, t, q->border.a);
-    if (from) p.c0 = gr_there(from, t, q->c0.a);
-    if (to) p.c1 = gr_there(to, t, q->c1.a);
-    if (g && software() && gr_paint_pieces(window, &p, g, size, border)) return;
-    if (g) gr_paint(window, &p, g, size);
+    float x = q->x + q->w / 2, y = q->y + q->h / 2;
+    if (edge) p.border = gr_there(edge, gr_along(edge, all, x, y), q->border.a);
+    if (from) p.c0 = gr_there(from, gr_along(from, in, x, y), q->c0.a);
+    if (to) p.c1 = gr_there(to, gr_along(to, in, x, y), q->c1.a);
+    const struct gradient *fade = to ? to : from;
+    if (fade && (from == fade || !(q->c0.a > 0)) && (to == fade || !(q->c1.a > 0)) && gr_paint_fade(window, &p, fade, in)) return;
+    if (g && software() && gr_paint_pieces(window, &p, g, in, border)) return;
+    if (g) gr_paint(window, &p, g, in);
     else orig_paint_quad(window, &p);
+}
+
+static void paint_quad_hook(uint8_t *window, struct quad *q) {
+    struct quad own;
+    int part = -1;   // whose background this box is
+    if (parts_watch) parts_look_above(window, q);
+    int nitro_does = nitro_on ? nitro_paint(window, q, &own, &part) : 0;
+    if (nitro_does < 0) return;
+    if (nitro_does) q = &own;
+    else if ((nparts || npictures || parts_watch) && q->kind <= 1 && parts_paint(window, q, &own, &part)) q = &own;
+    picture_give_back(window);
+    if (part < 0) {
+        paint_box(window, q, NULL, NULL);
+        return;
+    }
+    float in[4];
+    parts_area(window, part, in);
+    int picture = backdrop_shows(part);
+    if (picture && q->kind) return;   // the lists' fade above your account would hide the picture
+    struct quad box = *q;
+    paint_box(window, q, parts[part].gradient ? &parts[part].blend : NULL, in);
+    if (picture && box.solid.a > 0.99f) backdrop_paint(window, &box, part, in);
 }
 
 static void install_gradients(void) {
@@ -274,5 +389,13 @@ static void gr_read(const char *s, uint32_t rgba) {
     (void)s;
     (void)rgba;
 }
+static void pictures_clear(void) {}
+static void pictures_done(void) {}
+static void pictures_read(const char *name, size_t n, const char *s) {
+    (void)name;
+    (void)n;
+    (void)s;
+}
 static void install_gradients(void) {}
+static void install_pictures(void) {}
 #endif

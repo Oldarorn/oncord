@@ -52,12 +52,34 @@ assert settings_store.settings()["plugins"]["MessageLatency"] is False
 oncord_native.hooks["set_plugin_setting"] = real
 
 settings_page.backup.pick_file = lambda: pathlib.Path("x.json")
-settings_page.backup.import_settings = lambda path: (False, "That isn't an oncord backup")
+settings_page.backup.read = lambda path: (None, "That isn't an oncord backup")
+restored = []
+settings_page.backup.import_settings = lambda found: restored.append(found) or (True, "Restored")
 told = []
 settings_page.notices.show_notice = lambda title, body: told.append(body)
 settings_page.restore_backup()
 assert told == ["That isn't an oncord backup"], told
 assert "%~backup\tstatus\ttext\tThat isn't an oncord backup" in "\n".join(lines())
+
+
+# the first click asks, the second one is the yes
+found = ({}, {})
+settings_page.backup.read = lambda path: (found, "Really?")
+settings_page.restore_backup()
+assert told[-1] == "Really?" and not restored
+settings_page.restore_backup()
+assert not restored and told[-1] == "Really?", "a double click isn't a yes"
+settings_page._restore["asked"] -= 2
+settings_page.backup.pick_file = lambda: 1 / 0
+settings_page.restore_backup()
+assert restored == [found] and told[-1] == "Restored" and settings_page._restore["found"] is None
+settings_page.backup.pick_file = lambda: pathlib.Path("x.json")
+settings_page.restore_backup()
+settings_page._restore["asked"] -= 61
+settings_page.restore_backup()
+assert len(restored) == 1 and told[-1] == "Really?", "too late, so it asks again"
+settings_page._forget_restore(found)
+assert settings_page._restore["found"] is None and "Nothing was restored" in "\n".join(lines())
 
 
 def broken():

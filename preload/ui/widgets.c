@@ -88,6 +88,25 @@ enum {
     RISK_TEXT = 0xe5484dff
 };
 
+// The node is `px` wide. Without that much room it goes on a line of its own, where it may be
+// narrower: without NODE_STYLE it never is, and a small window cuts it off.
+#define STYLE_GROW 0xf0     // Option<f32>: u32 tag 1, then the f32 (as in native/chat_rows.h)
+#define STYLE_WIDTH 0x1e8   // Option<Length>: u32 tag 0 = px, then the f32
+static void *view_wide(void *node, float px, int grows) {
+    if (!fits(B, NODE_STYLE)) return F(MIN_W, DO(grows ? FLEX_1 : FLEX_NONE, node), px);
+    node = F(MIN_W, node, 0);
+    uint8_t *s = ((uint8_t *(*)(void **))at(NODE_STYLE))(&node);
+    uint32_t in_px = 0, some = 1;
+    float grow = grows ? 1 : 0;
+    memcpy(s + STYLE_WIDTH, &in_px, 4);
+    memcpy(s + STYLE_WIDTH + 4, &px, 4);
+    memcpy(s + STYLE_GROW, &some, 4);
+    memcpy(s + STYLE_GROW + 4, &grow, 4);
+    return node;
+}
+// The same, and it takes the rest of its row.
+static void *view_share(void *node, float px) { return view_wide(node, px, 1); }
+
 static void *view_card(uint32_t bg, uint32_t edge, void *style) {
     if (!edge) edge = *(uint32_t *)((uint8_t *)style + STYLE_DIVIDER);
     void *c = GAP(COL(NEW()), ((rem_fn)at(REM))(2));
@@ -134,7 +153,8 @@ static void *view_button_sized(int size, const char *id, const char *label, int 
     return ((node_id_fn)at(NODE_ID))(n, id, strlen(id));
 }
 static void *view_button(const char *id, const char *label, int variant, const char *icon, int action, void *style) {
-    return view_button_sized(LARGE, id, label, variant, icon, action, style);
+    // from 175 % on, the longer labels don't fit a small window
+    return view_button_sized(ZOOMED(1) > 1.6f ? MEDIUM : LARGE, id, label, variant, icon, action, style);
 }
 
 // `gap` px apart, or one below the other when narrower than CELL_MIN. Each cell sits in a box
@@ -145,7 +165,7 @@ static void *view_grid(void **cells, size_t n, size_t per, float gap) {
     for (size_t i = 0; i < n; i += per) {
         void *r = DO(FLEX_WRAP, GAP(ROW(NEW()), gap));
         for (size_t k = 0; k < per; k++) {
-            void *box = F(MIN_W, DO(FLEX_1, ROW(NEW())), ZOOMED(CELL_MIN));
+            void *box = view_share(ROW(NEW()), ZOOMED(CELL_MIN));
             if (i + k < n) box = ADD(box, DO(OVERFLOW_HIDDEN, F(MIN_W, DO(FLEX_1, cells[i + k]), 0)));
             r = ADD_FIXED(r, box);
         }
@@ -158,12 +178,12 @@ static void *view_action(const char *name, const char *desc, void *button, void 
     void *words = GAP(COL(NEW()), 2);
     words = ADD(ADD(words, view_heading_as(name, SUBHEADING_STYLE, style)), DESC(desc));
     void *r = GAP(DO(FLEX_WRAP, DO(ITEMS_CENTER, ROW(NEW()))), 12);
-    return ADD_FIXED(ADD_FIXED(r, F(MIN_W, DO(FLEX_1, words), ZOOMED(180))), DO(FLEX_NONE, button));
+    return ADD_FIXED(ADD_FIXED(r, view_share(words, ZOOMED(180))), DO(FLEX_NONE, button));
 }
 
 static void *view_tiles(void **b, size_t n) {
     void *r = GAP(DO(FLEX_WRAP, ROW(NEW())), 8);
-    for (size_t i = 0; i < n; i++) r = ADD_FIXED(r, F(MIN_W, DO(FLEX_1, b[i]), ZOOMED(180)));
+    for (size_t i = 0; i < n; i++) r = ADD_FIXED(r, view_share(b[i], ZOOMED(180)));
     return r;
 }
 

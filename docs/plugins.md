@@ -90,6 +90,7 @@ In the notes, "native" means that it needs oncord's native part, which works on 
 <!-- gen:appearance -->
 | Plugin | What it does | Original | Notes |
 |---|---|---|---|
+| **ActiveAccountBadge** | Counts only the account on the screen in the badge on Discord's icon |  | native, Windows only |
 | **AlwaysAnimate** | Plays animated emojis, GIFs and stickers whatever Discord's own settings say | [alwaysAnimate](https://github.com/Vendicated/Vencord/tree/main/src/plugins/alwaysAnimate) | native, restart |
 | **ClientTheme** | Tints Discord's backgrounds with a colour you pick. Drawn instead of a Nitro theme, if you have one on | [clientTheme](https://github.com/Vendicated/Vencord/tree/main/src/plugins/clientTheme) | native, first pick a colour in its settings |
 | **ColorSighted** | Turns status dots back into plain coloured circles | [colorSighted](https://github.com/Vendicated/Vencord/tree/main/src/plugins/colorSighted) | native, restart |

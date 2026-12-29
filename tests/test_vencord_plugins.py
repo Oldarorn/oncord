@@ -12,6 +12,7 @@ import gen_docs
 DOC = (ROOT / "docs" / "vencord-plugins.md").read_text(encoding="utf-8")
 # oncord's own, or from elsewhere: not in Vencord's list
 OWN = {
+    "ActiveAccountBadge",
     "ClipUpload",
     "CursorBuddy",
     "HideActivities",

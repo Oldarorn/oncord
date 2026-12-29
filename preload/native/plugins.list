@@ -2,6 +2,7 @@
 // Every native plugin, sorted by file name. On a merge conflict here keep both lines.
 // How to add one: docs/native-plugins.md.
 #include "../../plugins/account_panel_server_profile/native.c"
+#include "../../plugins/active_account_badge/native.c"
 #include "../../plugins/add_attachments/native.c"
 #include "../../plugins/always_animate/native.c"
 #include "../../plugins/always_expand_roles/native.c"

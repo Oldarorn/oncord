@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's AutoDNDWhilePlaying, GPL-3.0-or-later.
 """Sets another status while a game runs, unless you're invisible. It goes by the activities Phoenix sends, and those
 have the game's name but not its program file.
 
@@ -10,6 +11,7 @@ import threading
 import weakref
 
 import oncord_guilds
+from give_back import GiveBack
 from logs import log, what
 from oncord_api import (
     COMPETING,
@@ -25,7 +27,7 @@ from oncord_api import (
     my_id,
     presence_of,
     resend_presence,
-    save_config,
+    save_keys,
     send_event,
     this_account,
 )
@@ -79,7 +81,7 @@ def remember(names):
         new = [n for n in names if n not in old]
         if new:
             try:
-                save_config(NAME, {**config(NAME), "seen": (new + old)[:SEEN_MOST]})
+                save_keys(NAME, {"seen": (new + old)[:SEEN_MOST]})
             except OSError as error:  # the status still changes
                 log.warning("AutoDndWhilePlaying: what runs wasn't noted: %s", what(error))
 
@@ -169,9 +171,8 @@ def on_send(op, d):
     return change
 
 
-FLAGS_AFTER = 1.0  # seconds. Phoenix pings at once
 ALL_MESSAGES = 0  # message_notifications
-_flags = {}  # message id -> the update that brings its own flags back
+flags_back = GiveBack()
 _all = weakref.WeakSet()
 _playing = {}  # account -> is it quiet? As it last said, since a closed Discord's connection stays for a while
 
@@ -207,6 +208,7 @@ def is_quiet():
 def on_switch(on):
     """Switched on, on_send() gets the last presence once more."""
     if not on:
+        flags_back.stop()
         with lock:
             _playing.clear()
         for quiet in list(_all):
@@ -256,23 +258,9 @@ def make_quiet(msg):
     flags = msg.get("flags") or 0
     if flags & SUPPRESS_NOTIFICATIONS or not msg.get("id") or not may_ping(msg):
         return False
-    update = {k: msg[k] for k in ("id", "channel_id", "guild_id") if msg.get(k)}
-    with lock:
-        if not _flags:
-            timer = threading.Timer(FLAGS_AFTER, flags_back)
-            timer.daemon = True
-            timer.start()
-        _flags[str(msg["id"])] = dict(update, flags=flags)
+    flags_back.later(msg, {"flags": flags})
     msg["flags"] = flags | SUPPRESS_NOTIFICATIONS
     return True
-
-
-def flags_back():
-    with lock:
-        updates = list(_flags.values())
-        _flags.clear()
-    for update in updates:
-        send_event("MESSAGE_UPDATE", update)
 
 
 def on_call(event, data):
@@ -292,11 +280,9 @@ def on_call(event, data):
 
 
 EVENTS = (
-    "READY",
+    *GiveBack.EVENTS,
     "USER_GUILD_SETTINGS_UPDATE",
     "MESSAGE_CREATE",
-    "MESSAGE_UPDATE",
-    "MESSAGE_DELETE",
     "CALL_CREATE",
     "CALL_UPDATE",
     "CALL_DELETE",
@@ -304,8 +290,9 @@ EVENTS = (
 
 
 def on_dispatch(event, data):
-    if not isinstance(data, dict):
+    if event not in EVENTS or not isinstance(data, dict):
         return False
+    flags_back.news(event, data)
     if event == "READY":
         here = connection_data(Quiet)
         here.levels.clear()
@@ -321,7 +308,4 @@ def on_dispatch(event, data):
         return on_call(event, data)
     elif event == "MESSAGE_CREATE":
         return is_quiet() and make_quiet(data)
-    elif event == "MESSAGE_DELETE" or (event == "MESSAGE_UPDATE" and "flags" in data):  # gone, or the newest flags
-        with lock:
-            _flags.pop(str(data.get("id")), None)
     return False

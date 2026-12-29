@@ -248,6 +248,42 @@ def test_hidden_media_stays_hidden():
         hide.hidden = kept
 
 
+def test_messages_look_the_same_again():
+    """MessageLogger keeps what Discord sent, and sends that when a message is deleted."""
+    logger = P["MessageLogger"]
+    known = {"id": "300000000000000008", "username": "al"}
+    P["ValidUser"].learn(known)
+
+    def changed(text, uid="7", **more):
+        """(when it came, once it is deleted, the update that only brings its flags back)"""
+        got = message(uid, str(next(ids)), content=text, mentions=[], flags=0, **more)
+        came = copy.deepcopy(dispatch("MESSAGE_CREATE", got))
+        flags = reaches_phoenix("MESSAGE_UPDATE", {"id": came["id"], "channel_id": "5", "flags": 0})
+        dispatch("MESSAGE_UPDATE", {"id": came["id"], "channel_id": "5", "embeds": [{"title": "t"}], "content": text})
+        assert not logger.has_edits(came["id"]), "a link that got its preview is no edit"
+        with_logger, logger.send_event = logger.send_event, lambda _e, d: again.append(d)
+        try:
+            assert dispatch("MESSAGE_DELETE", {"id": came["id"], "channel_id": "5"}) is oncord_api.DROP
+        finally:
+            logger.send_event = with_logger
+        late = reaches_phoenix("MESSAGE_UPDATE", {"id": came["id"], "channel_id": "5", "flags": 0})
+        assert "content" not in late and "content" not in flags, "Phoenix keeps the text it shows"
+        return came, reaches_phoenix("MESSAGE_UPDATE", again.pop())
+
+    ids, again = iter(range(100, 200)), []
+    turn_on("MessageLogger", "RevealSpoilers", "Unindent", "ValidUser")
+    came, gone = changed("||boo||", attachments=[{"id": "1", "filename": "SPOILER_a.png", "flags": 8}])
+    assert came["content"] == "boo" and gone["content"].startswith("boo") and "||" not in gone["content"]
+    assert gone["attachments"][0]["filename"] == "a.png" and not gone["attachments"][0]["flags"]
+    came, gone = changed("||mine||", ME)
+    assert came["content"] == "||mine||" and gone["content"].startswith("||mine||"), "yours stay closed"
+    came, gone = changed("```\n    a\n    b\n```")
+    assert "    a" not in came["content"] and gone["content"].startswith(came["content"])
+    came, gone = changed(f"hi <@{known['id']}> and <@300000000000000009>")
+    assert [u["id"] for u in came["mentions"]] == [known["id"], "300000000000000009"]
+    assert gone["mentions"] == came["mentions"]
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):

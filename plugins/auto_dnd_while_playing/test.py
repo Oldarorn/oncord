@@ -15,6 +15,7 @@ import oncord_api
 import plugin_commands
 import plugin_switch
 import presence
+import settings_store
 
 N = "AutoDndWhilePlaying"
 
@@ -161,16 +162,42 @@ def test_seen_lately():
 def test_settings_cant_be_saved():
     turn_on(N)
     pl = P[N]
-    save = pl.save_config
+    save = pl.save_keys
 
     def busy(*_args):
         raise PermissionError(13, "in use")
 
-    pl.save_config = busy
+    pl.save_keys = busy
     try:
         assert phoenix("online", "Celeste") == "dnd"
     finally:
-        pl.save_config = save
+        pl.save_keys = save
+
+
+def test_two_changes_at_once():
+    pl, edit = P[N], settings_store.edit_settings
+
+    def note():
+        pl.remember(["Celeste"])
+
+    def choose():
+        pl.SETTINGS.set("statusToSet", "idle")
+
+    for first, meanwhile in ((note, choose), (choose, note)):
+        turn_on(N)
+
+        def later(change, meanwhile=meanwhile):
+            settings_store.edit_settings = edit
+            meanwhile()  # after the first one has read the settings, before it writes
+            edit(change)
+
+        settings_store.edit_settings = later
+        try:
+            first()
+        finally:
+            settings_store.edit_settings = edit
+        saved = settings_store.read_settings()["config"][N]
+        assert saved == {"seen": ["Celeste"], "statusToSet": "idle"}, (first.__name__, saved)
 
 
 SILENT = 1 << 12
@@ -188,7 +215,7 @@ def message(cid="50", author="7", **more):
 def flags_back():
     """[(message id, flags)] of the updates that go to Phoenix."""
     n = len(sent)
-    P[N].flags_back()
+    P[N].flags_back.now()
     return [(d["id"], d["flags"]) for e, d in sent[n:] if e == "MESSAGE_UPDATE"]
 
 
@@ -207,7 +234,7 @@ def test_no_pings():
     dm, group = message(), message("60", guild_id=None)
     assert dm[0] == group[0] == SILENT and dm[1]["content"] == "hi"
     n = len(sent)
-    P[N].flags_back()
+    P[N].flags_back.now()
     assert sent[n:] == [
         ("MESSAGE_UPDATE", {"id": m["id"], "channel_id": m["channel_id"], "flags": 0}) for _, m in (dm, group)
     ], "only the flags: an edit in between must stay"
@@ -222,6 +249,8 @@ def test_no_pings():
     dispatch("MESSAGE_UPDATE", {"id": m["id"], "channel_id": "50", "flags": 4})
     _, gone = message()
     dispatch("MESSAGE_DELETE", {"id": gone["id"], "channel_id": "50"})
+    _, gone = message()
+    dispatch("MESSAGE_DELETE_BULK", {"ids": [gone["id"]], "channel_id": "50"})
     assert flags_back() == []
 
     for change in (
@@ -237,7 +266,7 @@ def test_no_pings():
         assert phoenix("idle", "Minecraft") == "dnd" and message()[0] == SILENT, "one of two games closed"
         change()
         assert message()[0] == 0
-    P[N].flags_back()
+    P[N].flags_back.now()
 
 
 def test_applies_at_once():
@@ -276,7 +305,26 @@ def test_applies_at_once():
         connection["timer"] and connection["timer"].cancel()
         connection.update(flow=None, timer=None)
         phoenix("online")
-        P[N].flags_back()
+        P[N].flags_back.now()
+
+
+def test_the_connection_breaks():
+    """A bell doesn't stay because its update found nobody."""
+    turn_on(N)
+    connection = logins._new("login") | {"account": ME}
+    flow = tflow.twebsocketflow()
+    with logins.from_connection(connection):
+        phoenix("online", "Minecraft")
+        assert message()[0] == SILENT
+        assert flags_back() == [] and flags_back() == []
+        connection["flow"] = flow
+        gateway.injector.GATEWAYS.add(flow)
+        try:
+            dispatch("RESUMED", {"_trace": []})
+            assert [flags for _mid, flags in flags_back()] == [0] and flags_back() == []
+        finally:
+            gateway.injector.GATEWAYS.discard(flow)
+        phoenix("online")
 
 
 def test_two_accounts():
@@ -324,7 +372,7 @@ def test_two_accounts():
         logins.sessions.clear()
         account.yours.clear()
         account.me["id"] = ME
-        P[N].flags_back()
+        P[N].flags_back.now()
 
 
 def test_servers():
@@ -362,7 +410,7 @@ def test_servers():
     category = [{"channel_id": "80", "message_notifications": 2}]
     dispatch("USER_GUILD_SETTINGS_UPDATE", {"guild_id": "9", "message_notifications": 0, "channel_overrides": category})
     assert not quiet("90")
-    P[N].flags_back()
+    P[N].flags_back.now()
 
 
 def test_calls():
@@ -412,7 +460,7 @@ def test_with_other_plugins():
         return d["flags"]
 
     # MessageLogger must not bring the bell back with a message that is deleted later
-    assert logger.cache[first[1]["id"]]["flags"] == SILENT
+    assert logger.cache[first[1]["id"]]["flags"] == 0, "it keeps what Discord sent"
     assert as_sent_to_phoenix(first[1], 0) == 0 and logger.cache[first[1]["id"]]["flags"] == 0
     n = len(sent)
     dispatch("MESSAGE_DELETE", {"id": first[1]["id"], "channel_id": "50"})
@@ -439,8 +487,10 @@ if __name__ == "__main__":
     test_status_changed_by_hand()
     test_seen_lately()
     test_settings_cant_be_saved()
+    test_two_changes_at_once()
     test_no_pings()
     test_applies_at_once()
+    test_the_connection_breaks()
     test_two_accounts()
     test_servers()
     test_calls()

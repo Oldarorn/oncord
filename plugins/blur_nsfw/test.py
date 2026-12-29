@@ -9,7 +9,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "tests"))
 from helpers import PATH, FakeApi, message, wait_until
 
-from parity_common import ME, P, answer, dispatch, go_to, send, sent, set_setting, turn_on
+from parity_common import ME, P, answer, dispatch, go_to, menu, send, sent, set_setting, turn_on
 
 import oncord_guilds
 
@@ -183,6 +183,26 @@ def test_parity_blur_nsfw():
     wait_until(lambda: b.is_nsfw("73"), 300)
     assert not updates("18", n)
 
+    # what another plugin sends again, and what someone forwards
+    dispatch("CHANNEL_CREATE", {"id": "91", "type": 0, "nsfw": True, "guild_id": "9"})
+    dispatch("CHANNEL_CREATE", {"id": "92", "type": 0, "nsfw": False, "guild_id": "9"})
+    n = len(sent)
+    for cid, shown in (("91", "SPOILER_pic.png"), ("92", "pic.png"), ("80", "pic.png")):
+        m = msg(cid)
+        b.on_resend("MESSAGE_UPDATE", m)
+        assert name(m) == shown, cid
+    forward = {"attachments": [], "message_snapshots": [{"message": {"attachments": msg("1")["attachments"]}}]}
+
+    def inside(m):
+        return m["message_snapshots"][0]["message"]["attachments"][0]["filename"]
+
+    assert inside(dispatch("MESSAGE_CREATE", msg("91", **json.loads(json.dumps(forward))))) == "SPOILER_pic.png"
+    b.api.routes["/channels/93"] = (200, {"id": "93", "type": 0, "nsfw": False, "guild_id": "9"})
+    go_to("93")
+    assert inside(dispatch("MESSAGE_CREATE", msg("93", mid="493", **forward))) == "SPOILER_pic.png"
+    wait_until(lambda: updates("493", n))
+    assert inside(updates("493", n)[0]) == "pic.png"
+
     b.api.routes["/channels/74"] = (403, None)
     go_to("74")
     n = len(sent)
@@ -204,5 +224,46 @@ def test_parity_blur_nsfw():
     print("BlurNSFW ok")
 
 
+def test_switched_off():
+    """All pictures come back, also one that HideMedia hides and shows only later."""
+    b, h = P["BlurNSFW"], P["HideMedia"]
+    turn_on("BlurNSFW", "HideMedia")
+    b.changed.clear()
+    dispatch("CHANNEL_CREATE", {"id": "950", "type": 0, "nsfw": True, "guild_id": "9"})
+
+    def files(name):
+        return [{"id": "5", "filename": name, "flags": 0}]
+
+    def msg(mid, name="pic.png"):
+        return message(mid, "950", "", "3", "a", attachments=files(name), guild_id="9")
+
+    for mid, name in (("951", "pic.png"), ("952", "SPOILER_own.png"), ("953", "pic.png"), ("954", "old.png")):
+        assert dispatch("MESSAGE_CREATE", msg(mid, name))["attachments"][0]["flags"] & 8
+    forward = {"message_snapshots": [{"message": {"attachments": files("f.png")}}]}
+    dispatch("MESSAGE_CREATE", dict(msg("955"), attachments=[], **json.loads(json.dumps(forward))))
+    dispatch("MESSAGE_DELETE", {"id": "953", "channel_id": "950", "guild_id": "9"})
+    dispatch("MESSAGE_UPDATE", {"id": "954", "channel_id": "950", "guild_id": "9", "attachments": files("new.png")})
+    for mid in ("951", "955"):
+        assert menu("message", "HideMedia", "toggle", "950", mid) is None
+
+    n = len(sent)
+    b.on_switch(False)
+    back = {d["id"]: json.loads(json.dumps(d)) for _e, d in sent[n:]}
+    for d in back.values():  # as core/gateway.py does
+        h.on_resend("MESSAGE_UPDATE", d)
+    assert set(back) == {"951", "952", "954", "955"} and not b.changed, back
+    assert back["952"]["attachments"] == files("SPOILER_own.png"), "a spoiler of the author's stays one"
+    assert back["954"]["attachments"] == files("new.png") and back["952"]["guild_id"] == "9"
+    assert back["951"]["attachments"] == [], "it's still hidden"
+    assert back["955"]["message_snapshots"][0]["message"]["attachments"] == []
+    for mid in ("951", "955"):
+        assert menu("message", "HideMedia", "toggle", "950", mid) is None and mid not in h.hidden()
+    assert sent[-2][1]["attachments"] == files("pic.png")
+    assert sent[-1][1]["message_snapshots"] == forward["message_snapshots"]
+    b.on_switch(False)
+    print("BlurNSFW switched off ok")
+
+
 if __name__ == "__main__":
     test_parity_blur_nsfw()
+    test_switched_off()

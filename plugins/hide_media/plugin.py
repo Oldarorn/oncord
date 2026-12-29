@@ -178,7 +178,15 @@ def on_dispatch(event, data):
 
 
 def on_resend(event, data):
-    return str(data.get("id")) in hidden() and empty(data)
+    """Another plugin's media, as BlurNSFW's once it's off, are what Show Media brings back."""
+    mid = str(data.get("id"))
+    if mid not in hidden():
+        return False
+    news = {k: data[k] for k in (*MEDIA, "message_snapshots") if has_media({k: data.get(k)})}
+    with lock:
+        if mid in seen:
+            seen[mid].update(json.loads(json.dumps(news)))
+    return empty(data)
 
 
 def on_response(req, data):

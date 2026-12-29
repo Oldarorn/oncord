@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# The idea is from Vencord's BlurNSFW, GPL-3.0-or-later.
 """Blurs attachments in age-restricted channels until you click them: they are sent to Phoenix as spoilers. A channel
 we don't know counts as NSFW until Discord has answered, and it's asked once you open the channel; its messages are sent
 again then. Pins and search can't be updated, so they wait for the answer."""
@@ -17,6 +18,7 @@ from oncord_api import (
     APART_LISTS,
     MESSAGE_LISTS,
     Lookups,
+    Recent,
     api,
     data_dir,
     define_settings,
@@ -47,6 +49,7 @@ SETTINGS = define_settings(
 )
 
 IS_SPOILER = 1 << 3
+FILES = ("attachments", "message_snapshots")
 CHANNELS = re.compile(r"^/guilds/(\d+)/channels$|^/channels/(\d+)$")
 THREADS = (10, 11, 12)
 HISTORY = re.compile(r"^/channels/(\d+)/messages$")
@@ -55,16 +58,18 @@ KEEP_CHANNELS = 100  # that you haven't opened, with messages waiting
 RETRY = 60  # seconds
 FILE = data_dir() / "blur-nsfw.json"
 KEEP_ANSWERS = 3000
+KNOWN = 200_000  # channels
 CHECK_AGAIN = 7 * 24 * 3600  # seconds
 SETTLE = 0.3  # seconds Phoenix gets to take a message in before it's sent a changed one
 
-nsfw = {}
-parent = {}  # thread id -> parent channel id
+nsfw = Recent(KNOWN)
+parent = Recent(KNOWN)  # thread id -> parent channel id
 asked = set()  # being asked for now
-failed = {}  # channel id -> when it may be asked for again
-dms = set()  # DMs and group DMs: never NSFW, never asked for
+failed = Recent(5000)  # channel id -> when it may be asked for again
+dms = Recent(KNOWN)  # DMs and group DMs: never NSFW, never asked for
 answers = {}  # channel id -> [nsfw or None, parent id or None, when Discord said so], also in FILE
-waiting = collections.defaultdict(dict)  # channel id -> {message id: (message, its own attachments, blurred?, when)}
+waiting = collections.defaultdict(dict)  # channel id -> {message id: (message, its own FILES, blurred?, when)}
+changed = Recent(500)  # message id -> (channel id, server id, its own FILES) of what Phoenix has blurred
 lock = threading.RLock()
 lookups = Lookups(lock)
 
@@ -104,7 +109,7 @@ def note(c):
         return False
     cid = str(c["id"])
     if c.get("type") in (1, 3):
-        dms.add(cid)
+        dms[cid] = True
     if c.get("type") in THREADS and c.get("parent_id"):
         parent[cid] = str(c["parent_id"])
     if "nsfw" in c:
@@ -141,16 +146,20 @@ def ignored(cid):
     return cid in ids or parent.get(cid) in ids
 
 
+def files(msg):
+    """Also those of what it forwards."""
+    parts = [msg, *((s or {}).get("message") for s in msg.get("message_snapshots") or [])]
+    return [a for p in parts if isinstance(p, dict) for a in p.get("attachments") or [] if isinstance(a, dict)]
+
+
 def spoil(msg):
     changed = False
-    for a in msg.get("attachments") or []:
-        if not isinstance(a, dict):
-            continue
+    for a in files(msg):
         if not (a.get("flags") or 0) & IS_SPOILER:
             a["flags"] = (a.get("flags") or 0) | IS_SPOILER
             changed = True
         if a.get("filename") and not str(a["filename"]).startswith("SPOILER_"):
-            a["filename"] = "SPOILER_" + a["filename"]
+            a["filename"] = f"SPOILER_{a['filename']}"
             changed = True
     return changed
 
@@ -195,22 +204,61 @@ def show_again(cid, gid):
     want = blurred(cid)
     with lock:
         found = list(waiting.get(cid, {}).items())
-    for mid, (_msg, _attachments, is_blurred, when) in found:
+    for mid, (_msg, _own, is_blurred, when) in found:
         if is_blurred != want:
             time.sleep(max(0.0, when + SETTLE - time.monotonic()))
         with lock:  # it may have been edited or deleted meanwhile
-            msg, attachments, is_blurred, _when = waiting.get(cid, {}).pop(mid, (None, None, want, 0))
+            msg, own, is_blurred, _when = waiting.get(cid, {}).pop(mid, (None, {}, want, 0))
             if not waiting.get(cid):
                 waiting.pop(cid, None)
         if is_blurred == want:
             continue
-        m = dict(copied(msg), attachments=attachments)
+        m = dict(copied(msg), **own)
         m.pop("reactions", None)
         if gid:
             m.setdefault("guild_id", gid)  # Phoenix ignores a server message's update without it
         if want:
+            keep_own(m, own)
             spoil(m)
+        else:
+            changed.pop(mid, None)
         send_event("MESSAGE_UPDATE", m)
+
+
+def own_files(msg, before=()):
+    """As they came, which spoil() changes. before: what an edit doesn't say anything about."""
+    return copied({k: msg.get(k, dict(before).get(k)) for k in FILES if msg.get(k) or k not in msg and k in before})
+
+
+def keep_own(msg, own):
+    with lock:
+        changed[str(msg["id"])] = (str(msg["channel_id"]), msg.get("guild_id"), copied(own))
+
+
+def edited(update):
+    """What it has now, so that switching off doesn't bring back the old pictures."""
+    with lock:
+        cid, gid, own = changed.get(str(update.get("id"))) or (None, None, None)
+        if cid is None or not any(k in update for k in FILES):
+            return
+        own = own_files(update, own)
+        if own:
+            changed[str(update["id"])] = (cid, gid, own)
+        else:
+            del changed[str(update["id"])]
+
+
+def show_all():
+    """Switched off: the pictures as Discord sent them."""
+    with lock:
+        waiting.clear()  # all of them are in `changed` too
+        found = list(changed.items())
+        changed.clear()
+    for mid, (cid, gid, own) in found:
+        update = {"id": mid, "channel_id": cid, **own}
+        if gid:
+            update["guild_id"] = gid
+        send_event("MESSAGE_UPDATE", update)
 
 
 def copied(data):
@@ -242,11 +290,15 @@ def handle(msg):
                 waiting.pop(next((c for c in waiting if not open_channel.is_open(c)), None), None)
             if len(waiting[cid]) < KEEP or msg.get("id") in waiting[cid]:
                 # the message itself, so that what plugins after this one change stays changed
-                waiting[cid][msg.get("id")] = (msg, copied(msg["attachments"]), blur, time.monotonic())
+                waiting[cid][msg.get("id")] = (msg, own_files(msg), blur, time.monotonic())
             if open_channel.is_open(cid):
                 ask(cid)
         elif cid in waiting:
             waiting[cid].pop(msg.get("id"), None)
+        if blur:
+            keep_own(msg, own_files(msg))
+        else:
+            changed.pop(str(msg.get("id")), None)
     return spoil(msg) if blur else False
 
 
@@ -256,10 +308,10 @@ def follow(update):
         msgs = waiting.get(str(update.get("channel_id")), {})
         if update.get("id") not in msgs:
             return False
-        msg, attachments, blur, when = msgs[update["id"]]
-        attachments = copied(update.get("attachments", attachments))
-        if attachments:
-            msgs[update["id"]] = (copied(msg) | copied(update), attachments, blur, when)
+        msg, own, blur, when = msgs[update["id"]]
+        own = own_files(update, own)
+        if own:
+            msgs[update["id"]] = (copied(msg) | copied(update), own, blur, when)
         else:
             del msgs[update["id"]]
     return blur and spoil(update)
@@ -267,13 +319,15 @@ def follow(update):
 
 def pictures(msg):
     """Not your own: an edit could save the new names."""
-    return bool(msg.get("attachments") and msg.get("channel_id") and theirs(msg))
+    return bool(files(msg) and msg.get("channel_id") and theirs(msg))
 
 
 def on_switch(on):
     if on:  # channels may have changed while we weren't looking
         for answer in answers.values():
             answer[2] = 0
+    else:
+        show_all()
 
 
 def on_request(req):
@@ -307,11 +361,20 @@ def on_dispatch(event, data):
         # without a server it's a DM, which is never NSFW
         if pictures(data) and (data.get("guild_id") or is_nsfw(str(data["channel_id"]))):
             return handle(data)
-        return event == "MESSAGE_UPDATE" and follow(data)
+        if event == "MESSAGE_UPDATE":
+            edited(data)
+            return follow(data)
     elif event == "MESSAGE_DELETE":
         with lock:
             waiting.get(str(data.get("channel_id")), {}).pop(data.get("id"), None)
+            changed.pop(str(data.get("id")), None)
     return False
+
+
+def on_resend(event, data):
+    """Other plugins send a message again, some as Discord has it."""
+    cid = str(data.get("channel_id"))
+    return pictures(data) and not is_dm(cid) and blurred(cid) and spoil(data)
 
 
 def on_response(req, data):

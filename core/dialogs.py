@@ -2,21 +2,20 @@
 """A dialog in Discord's window, drawn by preload/native/dialog.h. Only plugins whose native.c calls dl_add() can show
 one."""
 
-import re
 import time
 
 import host
 import oncord_native
 import paths
 from files import write_atomic
+from texts import one_line, settled
 
 FILE = "native-dialog.txt"
-CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 MAX_FIELDS, MAX_BUTTONS, MAX_ROWS, ROW_CHARS = 24, 4, 25, 1000  # as in dialog.h
 
 
 def _line(*parts):
-    return "\t".join(CONTROL.sub(" ", str(p or "")) for p in parts) + "\n"
+    return "\t".join(one_line(p or "") for p in parts) + "\n"
 
 
 def show(plugin, title, text="", icon="", picture="", height=100, fields=(), buttons=(), rows=(), place="", once=False):
@@ -30,14 +29,17 @@ def show(plugin, title, text="", icon="", picture="", height=100, fields=(), but
     once: a question, so any button closes it. One without a command does nothing else."""
     if not oncord_native.plugin_active("dialog"):
         return False
-    lines = [_line("dialog", time.time_ns(), plugin), _line("title", title, text)]
+    lines = [_line("dialog", time.time_ns(), plugin), _line("title", settled(title or ""), settled(text or ""))]
     lines += [_line("once", 1)] if once else []
     lines += [_line("icon", icon)] if icon else []
     lines += [_line("picture", picture, height)] if picture else []
-    lines += [_line("field", *f) for f in list(fields)[:MAX_FIELDS]]
-    lines += [_line("button", *b) for b in list(buttons)[:MAX_BUTTONS]]
+    lines += [_line("field", *(settled(x or "") for x in f)) for f in list(fields)[:MAX_FIELDS]]
+    lines += [_line("button", settled(label or ""), *command) for label, *command in list(buttons)[:MAX_BUTTONS]]
     if rows:
-        lines += [_line("place", f"{plugin} {place}")] + [_line("row", *r) for r in list(rows)[:MAX_ROWS]]
+        lines += [_line("place", f"{plugin} {place}")] + [
+            _line("row", picture, *(settled(x or "") for x in words[:3]), *words[3:])
+            for picture, *words in list(rows)[:MAX_ROWS]
+        ]
     try:
         write_atomic(paths.config_dir() / FILE, "".join(lines))
     except OSError as e:

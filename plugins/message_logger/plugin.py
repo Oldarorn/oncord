@@ -22,7 +22,9 @@ from oncord_api import (
     EDIT_MESSAGE,
     EPHEMERAL,
     SEND_MESSAGE,
+    Ask,
     Recent,
+    ask_menu,
     block,
     define_settings,
     fits,
@@ -36,7 +38,6 @@ from oncord_api import (
     message_note,
     notify,
     send_event,
-    server_menu,
     set_json_body,
     someone_else,
     user_menu,
@@ -50,6 +51,7 @@ HOW = None
 NATIVE = True
 PARTLY_NATIVE = True
 KEEP = 5000
+MOST_EDITS = 50  # earlier texts and removed files of one message
 # Phoenix makes a message's text and colours again only when something in it is different: flags that Discord doesn't
 # use, one for each way a deleted one is drawn
 LOOKS = {"text": 1 << 29, "overlay": 1 << 30}
@@ -191,7 +193,7 @@ def remember(m):
         return
     forgotten = []
     with lock:
-        cache[m["id"]] = m
+        cache[m["id"]] = dict(m)  # plugins after this one may change what Phoenix gets
         cache.move_to_end(m["id"])
         while len(cache) > KEEP:
             old, gone = cache.popitem(last=False)
@@ -315,12 +317,13 @@ def on_resend(event, data):
         if not has_history(mid):
             return False
         view = shown(cache[mid])
-        data["content"] = view.get("content")
+        if "content" in data:  # without it, Phoenix keeps the text it shows
+            data["content"] = view.get("content")
         data["flags"] = (data.get("flags") or 0) & ~ours | (view.get("flags") or 0)
         have = {a.get("id") for a in data.get("attachments") or []}
         gone = {a.get("id") for a in history[mid]["gone"]}
         back = [a for a in view.get("attachments") or [] if a.get("id") in gone - have]
-        if back:
+        if back and "attachments" in data:
             data["attachments"] = list(data.get("attachments") or []) + back
     return True
 
@@ -337,12 +340,14 @@ def on_update(data):
             entry(old["id"])["edits"].append(
                 {"timestamp": old.get("edited_timestamp") or old.get("timestamp"), "content": old.get("content") or ""}
             )
+            del entry(old["id"])["edits"][:-MOST_EDITS]
             edited = changed = True
         if SETTINGS.store.logDeletedAttachments and isinstance(data.get("attachments"), list):
             now = {a.get("id") for a in data["attachments"] if isinstance(a, dict)}
             gone = [a for a in old.get("attachments") or [] if isinstance(a, dict) and a.get("id") not in now]
             if gone:
                 entry(old["id"])["gone"] += gone
+                del entry(old["id"])["gone"][:-MOST_EDITS]
                 changed = True
     remember(merged)
     if edited:
@@ -596,6 +601,20 @@ def in_server(gid):
     return logged(lambda m: place(m)[0] == gid)
 
 
+MOST_NAME = 40  # letters of a server's name in the menu
+
+
+def ask_clear_server(gid):
+    name = oncord_guilds.guild_name(gid, ask=True) or "this server"
+    if len(name) > MOST_NAME:
+        name = name[: MOST_NAME - 1].rstrip() + "…"
+    return Ask(
+        f"Clear the message log of all channels in {name}? You can't undo it.",
+        f"Yes, Clear the Log of {name}",
+        lambda: cleared_text(clear(in_server(gid))),
+    )
+
+
 message_menu(NAME, "history", "Message Edit History", menu_history, icon="Clock", when=has_edits)
 message_menu(NAME, "highlight", "Toggle Deleted Highlight", menu_highlight, icon="Eye", when=is_deleted)
 message_menu(NAME, "clear", "Clear Message History", menu_clear, icon="PaperClock", when=has_history, danger=True)
@@ -607,11 +626,12 @@ user_menu(
     icon="PaperClock",
     when=lambda uid: bool(in_dm(uid)),
 )
-server_menu(
+ask_menu(
+    "server",
     NAME,
     "clear",
     "Clear Message Log",
-    lambda gid: cleared_text(clear(in_server(gid))),
+    ask_clear_server,
     when=lambda gid: bool(in_server(gid)),
     danger=True,
 )

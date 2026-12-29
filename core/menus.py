@@ -19,12 +19,12 @@ from logs import what
 
 TARGETS = ("picture", "emoji", "text")  # the thing in a message that was right-clicked
 ON_BAR = ("button", "hover")  # on a message too, but not menus
-MENUS = ("message", *TARGETS, "user", "server", "role", "group", "channel", *ON_BAR)
+MENUS = ("message", *TARGETS, "user", "server", "role", "group", "channel", "dms", *ON_BAR)
 _menu = {}  # (menu, plugin, action) -> what _add_entry() was given
 _answers = {}  # (menu, plugin, action) -> {id: True/False}
 MENU_KEEP = 5000  # per entry
 ASK_FOR = 30.0  # seconds
-_asked = {}  # (menu, plugin, action of the "Yes") -> (id, the Ask, time.monotonic() it ends)
+_asked = {}  # (menu, plugin, action of the "Yes") -> (id, the Ask, time.monotonic() it ends, the account asked)
 _PLACES = {
     "message": "message",
     "picture": "picture",
@@ -35,6 +35,7 @@ _PLACES = {
     "role": "role",
     "group": "group chat",
     "channel": "channel",
+    "dms": "DM list",
     "button": "message",
     "hover": "message",
 }
@@ -100,7 +101,8 @@ def message_menu(
     plugin, action, label, handler, icon="", when=None, shown_unknown=False, top=False, submenu="", danger=False
 ):
     """handler(channel_id, message_id). action: letters, digits, _ . -, at most 40. label can be a function, asked
-    whenever a setting changes; "" leaves the entry out. icon: a Phoenix icon name."""
+    whenever a setting changes; "" leaves the entry out. icon: a Phoenix icon name. danger: red, in Discord's menu itself
+    above Report Message, or above Delete Message where there is no report, as on your own."""
     place = "danger" if danger else _submenu(submenu) if submenu else _place(top)
     _add_entry("message", plugin, action, label, handler, icon, when, shown_unknown, place=place)
 
@@ -202,7 +204,7 @@ def server_menu(
     danger=False,
 ):
     """handler(guild_id). manage: only where Discord offers you Server Settings. below: the id of a row of Discord's
-    to go below instead of under "oncord"."""
+    to go below instead of under "oncord". danger: red, above Report Server, or above Leave Server where there is no report."""
     needs = "manage" if manage else ""
     place = "danger" if danger else _place(top, below)
     _add_entry("server", plugin, action, label, handler, icon, when, shown_unknown, place=place, needs=needs)
@@ -222,6 +224,14 @@ def group_menu(plugin, action, label, handler, icon="", when=None, shown_unknown
 def channel_menu(plugin, action, label, handler, icon="", when=None, shown_unknown=False, top=False):
     """A channel or category in a server's list: handler(channel_id)"""
     _add_entry("channel", plugin, action, label, handler, icon, when, shown_unknown, place=_place(top))
+
+
+DM_LIST = "1"  # the id of the DM list's menu, for menu_update()
+
+
+def dm_list_menu(plugin, action, label, handler, icon="", when=None, shown_unknown=False):
+    """The menu of an empty spot in the DM list, which PinDMs opens: handler() and when(DM_LIST)"""
+    _add_entry("dms", plugin, action, label, handler, icon, when, shown_unknown)
 
 
 class Ask:
@@ -244,20 +254,27 @@ def ask_menu(
     manage=False,
     below="",
     submenu="",
+    danger=False,
 ):
     """An entry that asks first. question(*ids) returns an Ask, or a text when there is nothing to ask. It may read
-    from Discord, but only do() may change anything."""
+    from Discord, but only do() may change anything. danger: as in message_menu() and server_menu(), for both entries."""
     yes_action = "yes-" + "-".join(re.findall(r"\w+", submenu.lower())) if submenu else f"{action}-yes"
     key = (menu, str(plugin), yes_action)
-    place = _submenu(submenu) if submenu or menu in TARGETS else _place(top, below)
+    place = "danger" if danger else _submenu(submenu) if submenu or menu in TARGETS else _place(top, below)
     needs = "custom" if menu == "emoji" else "manage" if manage else ""
 
     def item_of(ids):
+        if menu == "dms":
+            return DM_LIST
         return str(ids[1] if menu in ("message", "role", *TARGETS) else ids[0])
 
     def is_open(item):
         got = _asked.get(key)
         return got is not None and got[0] == item and time.monotonic() < got[2]
+
+    def is_shown(item):
+        got = _asked.get(key)
+        return is_open(item) and got is not None and got[3] == _viewer()
 
     def add_yes(text):
         _add_entry(
@@ -267,7 +284,7 @@ def ask_menu(
             text,
             yes,
             icon,
-            is_open,
+            is_shown,
             last=True,
             place=place.partition("/")[0] if submenu else place,
         )
@@ -278,7 +295,7 @@ def ask_menu(
             return got
         item = item_of(ids)
         with _menu_lock:
-            _asked[key] = (item, got, time.monotonic() + ASK_FOR)
+            _asked[key] = (item, got, time.monotonic() + ASK_FOR, _viewer())
         add_yes(got.yes)
         menu_update(menu, item)
         end = threading.Timer(ASK_FOR + 0.1, menu_update, (menu, item))
@@ -298,6 +315,21 @@ def ask_menu(
 
     _add_entry(menu, plugin, action, label, ask, icon, when, shown_unknown, place=place, needs=needs)
     add_yes("Yes")
+
+
+def _viewer():
+    import account  # circular
+    import logins
+
+    return logins.on_screen() or account.my_id()
+
+
+def account_changed():
+    """An open question is only for the account that was asked."""
+    with _menu_lock:
+        asked = [(key[0], got[0]) for key, got in _asked.items()]
+    for menu, item in asked:
+        menu_update(menu, item)
 
 
 def remove_entries(menu, plugin):
@@ -424,7 +456,7 @@ def message_menu_entries():
 
 def menu_click(menu, plugin, action, a, b, wait=False, target=""):
     """For the "?" lines core/oncord_native.py reads. a, b: channel and message id, user and server id, server id and
-    "0", role and server id, or channel id and "0". Server "0": Phoenix didn't say. Returns the thread, or None if
+    "0", role and server id, channel id and "0", or DM_LIST and "0". Server "0": Phoenix didn't say. Returns the thread, or None if
     nothing ran."""
     with _menu_lock:
         entry = _menu.get((str(menu), str(plugin), str(action)))
@@ -447,12 +479,14 @@ def menu_click(menu, plugin, action, a, b, wait=False, target=""):
         args = (a, b if b != "0" else None)
     elif menu == "role":
         args = None  # run() looks the server up
+    elif menu == "dms":
+        args = ()
     else:
         args = (a,)
 
     def run():
         try:
-            answer = entry["handler"](*(args or (b if b != "0" else role_guild(a), a)))
+            answer = entry["handler"](*(args if args is not None else (b if b != "0" else role_guild(a), a)))
         except Exception as e:
             log_line(f"{plugin}: {menu} menu {action} failed: {what(e)}")
             return

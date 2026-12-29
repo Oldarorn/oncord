@@ -56,6 +56,8 @@ code = (
     + native_c.defines(cm, "CM_ID_PREFIX", "CM_SITEM", "CM_SSEPARATOR", "CM_ROW_ID", "CM_COLOR_AT")
     + r"""
 static uint64_t cm_sguild;
+enum { CMD_DANGER };
+static struct { struct { uintptr_t addr; } data[1]; } build = {{{1}}}, *cm_b = &build;
 #define NATIVE_AT(build, name) server_row
 typedef void *(*cm_snew_fn)(void *, const char *, size_t, const void *);
 static void *server_row(void *out, const char *id, size_t len, const void *label) {
@@ -80,7 +82,7 @@ static void check_server(uint64_t guild, int report, int leave, int clear) {
     if (leave) assert(cm_find_row(&v, "leave") == v.len - 1);
     if (clear) {
         int slot = cm_our_slot(rows[1] + CM_ROW_ID);
-        assert(slot >= 0 && rows[1][CM_COLOR_AT] == 2);
+        assert(slot >= 0 && rows[1][CM_COLOR_AT] == (cm_b->data[CMD_DANGER].addr ? 2 : 0));
         assert(!strcmp(me_slots[slot].plugin, "MessageLogger") && !strcmp(me_slots[slot].action, "clear"));
     }
 }
@@ -104,7 +106,7 @@ static void check_history(const char *id, uint64_t message, int clear) {
     assert(me_line_at(&v, at - (clear ? 3 : 2), ME_ITEM));
     if (clear) {
         uint8_t *item = v.ptr + (at - 2) * ME_ITEM;
-        assert(*(uint64_t *)item == ME_TAG_ACTION && item[ME_COLOR_AT] == 2);
+        assert(*(uint64_t *)item == ME_TAG_ACTION && item[ME_PROPS_AT + ME_COLOR_AT] == (me_danger ? 2 : 0));
         struct me_rc *rc = *(struct me_rc **)(item + ME_CLICK_AT);
         assert(!strcmp(rc->d.plugin, "MessageLogger") && !strcmp(rc->d.action, "clear"));
     }
@@ -132,6 +134,11 @@ int main(int argc, char **argv) {
     assert(me_doubled(&whole, 5) && !me_doubled(&whole, 6));
     whole.label = "Deep";
     assert(!me_doubled(&whole, 5));
+    check_history("report", 7, 1);  // a build where the colour's place isn't known
+    build.data[0].addr = 0;
+    check_server(7, 1, 1, 1);
+    build.data[0].addr = 1;
+    me_danger = 1;
     check_history("report", 7, 1);
     check_history("delete", 8, 1);
     check_history("report", 9, 0);
@@ -217,6 +224,9 @@ for (menu, plugin, action), e in menus._menu.items():
         danger.append((menu, plugin, action))
     elif e["place"] and plugin in P and plugin != N and not action.endswith("-yes") and menu not in menus.TARGETS:
         top.setdefault(menu, set()).add(plugin)
-assert danger == [("message", "MessageLogger", "clear"), ("server", "MessageLogger", "clear")]
+assert danger == [
+    ("message", "MessageLogger", "clear"),
+    *(("server", "MessageLogger", a) for a in ("clear", "clear-yes")),
+]
 assert all(len(v) <= 3 for v in top.values()), top
 print("menu targets ok")

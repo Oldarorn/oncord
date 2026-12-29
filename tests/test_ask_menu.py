@@ -61,6 +61,9 @@ def test_ask_menu():
     assert ("Asker", "m-yes", "message", "20") in lines()
     menu("message", "Asker", "m-yes", "10", "20")
     assert done[-1] == ("10", "20")
+    menus.ask_menu("server", "Asker", "red", "R", lambda gid: menus.Ask("?", "Yes", lambda: None), danger=True)
+    places = [line.split("\t")[8:] for line in _entries_file().splitlines() if "\tred" in line]
+    assert places == [["danger"], ["danger"]], places
     assert notes
     print("ask_menu ok")
 

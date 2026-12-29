@@ -14,6 +14,7 @@ from helpers import message, remove
 from parity_common import ME, P, answer, dispatch, menu, notes, send, sent, set_setting, shows, turn_on
 
 import discord_users
+import menus
 import oncord
 import oncord_api
 import oncord_guilds
@@ -208,6 +209,15 @@ def test_edit_history():
     assert "No edit history" in menu("message", N, "history", "9", "999")
 
 
+def test_many_edits():
+    setup()
+    create("142", text="0")
+    for n in range(1, 81):
+        edit("142", str(n))
+    kept = [e["content"] for e in ml.entry("142")["edits"]]
+    assert len(kept) == ml.MOST_EDITS and kept[-1] == "79", "the newest"
+
+
 def test_clear_log():
     setup()
     for mid, channel in (("151", "9"), ("152", "10"), ("153", "20"), ("154", "30")):
@@ -217,7 +227,24 @@ def test_clear_log():
     assert not shows("server", N, "clear", "501") and not shows("user", N, "clear", "8"), "a group DM isn't a DM"
     assert "1 message." in menu("user", N, "clear", "7", "500")
     assert set(ml.history) == {"151", "152", "154"} and not shows("user", N, "clear", "7")
-    assert "2 messages" in menu("server", N, "clear", "500")
+    asked = menu("server", N, "clear", "500")
+    assert asked.startswith("Clear the message log of all channels in ") and "You can't undo it." in asked
+    assert set(ml.history) == {"151", "152", "154"}, "the first click only asks"
+    names = {"500": "The boyz"}
+    real, oncord_api.guild_names = oncord_api.guild_names, lambda ask=True: names if ask else {}
+    try:
+        assert "in The boyz? You" in menu("server", N, "clear", "500"), "not known yet: asked for"
+        oncord_guilds.guilds["500"]["name"] = "Long " * 30
+        asked = menu("server", N, "clear", "500")
+        assert "in Long Long Long Long Long Long Long Long…? You" in asked and asked.endswith('Long…".'), asked
+    finally:
+        oncord_api.guild_names = real
+    oncord_guilds.guilds["500"]["name"] = None
+    assert "in this server? You" in menu("server", N, "clear", "500")
+    menus._asked.clear()  # as after 30 seconds
+    assert "over" in menu("server", N, "clear-yes", "500") and len(ml.history) == 3
+    menu("server", N, "clear", "500")
+    assert "2 messages" in menu("server", N, "clear-yes", "500")
     assert set(ml.history) == {"154"} and not shows("server", N, "clear", "500")
     assert ml.clear(["154"]) == 1 and not ml.history
 

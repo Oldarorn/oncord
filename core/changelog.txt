@@ -1,5 +1,28 @@
 # What's new in each version, newest first. The Updater page shows the
 # lines under the running version. One change per line, short.
+v0.2.9
+New: CursorBuddy, a cat or your own picture follows your mouse.
+New: SilenceUsers, people you pick can't ping you in servers any more.
+New: Streaks, see on a profile how many days in a row you both wrote in your DM.
+New: ClipUpload, send an MP4 from your PC as a Discord clip.
+Themes: put your own picture behind Discord, or click a part of it like the chat to change its colour, gradient or picture (thanks Remi).
+Themes: share yours as one line of text.
+Avatars and emojis load faster.
+Discord no longer gets stuck on the loading screen with some AV's or VPNs (thanks _OsageChan_).
+Windows: starts faster and takes less space. Windows Defender removed parts of v0.2.8, this should fix it (thanks Remi).
+Windows: fixed "Reconnecting" when another program uses mitmproxy too.
+Windows: "Access is denied" now says which program was blocked.
+Windows: oncord works when someone else is signed in on the same PC too.
+Mac: oncord finds Discord on new macOS versions (thanks B4iter).
+PinDMs: right-click an empty spot in the DM list for a menu (thanks amarsira).
+MessageLogger: Clear is red and above Report when you right-click a message or server (thanks totalling).
+MessageLogger: asks before it clears a whole server's log.
+MusicRichPresence: private SoundCloud links are never shown, and it works next to CustomRPC.
+RelationshipNotifier: messages stay 20 seconds, or pick 10 seconds to 5 minutes.
+BlurNSFW also blurs forwarded pictures.
+Notices also show while the settings are open.
+A broken theme file can no longer stop oncord from starting.
+EditUsers and SendTimestamps: Discord no longer crashes if you close it while their window is open.
 v0.2.8
 New: OneAccountOnline, your other accounts look offline until you switch to them. (account switcher)
 MusicRichPresence: also shows songs from apps on your PC (thanks Monari).

@@ -39,8 +39,10 @@ from oncord_api import (
     user_menu,
     walk,
 )
-from pictures import Pictures, fetch
+from pictures import LIMIT, TIMEOUT, Pictures
 from plugin_settings import PluginSettings, read_colour
+from plugin_tools import download
+from texts import one_line
 
 NAME = "EditUsers"
 DESCRIPTION = "Gives other people a name, picture and colour that only you see"
@@ -175,7 +177,6 @@ user_menu(NAME, "copy", "Copy ID for a New Name", copy_id, when=not_you, shown_u
 
 FILE = chat_rows.ChatFile("edit-users")
 SEP = "\x1f"
-CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 
 def picture_of(uid, o):
@@ -199,7 +200,7 @@ def open_window(uid, gid):
             "colour": "#" + name_colour(o) if name_colour(o) else "",
             "open": time.time_ns(),
         }.items():
-            FILE.option(key, CONTROL.sub(" ", str(value or "")))
+            FILE.option(key, one_line(value or ""))
         FILE.write()
     if gid and "avatar" not in members.get((str(gid), uid), {}):  # as opening their profile does
         note_profile(fetch_profile(uid, gid)[1], gid)
@@ -597,7 +598,7 @@ def local_file(url):
 
 def read_image(url):
     if url.startswith(("http://", "https://")):
-        return fetch(url, agent="Mozilla/5.0")
+        return download(url, timeout=TIMEOUT, agent="Mozilla/5.0", limit=LIMIT + 1, anywhere=True)
     return local_file(url).read_bytes()
 
 

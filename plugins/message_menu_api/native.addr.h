@@ -32,12 +32,14 @@
 // Further in Input: +0x10 the marked text (Option<String>), +0x60 the emoji, +0xa8 the picture. From what
 // MM_BUILD tests before "SEARCH_WITH_GOOGLE", the favourite row and "copy-image", the same on all three.
 
+// MMD_DANGER    makes an item red: the byte at +0x1ee of its props, in the function after MM_WITH_ICON. Optional.
+
 // A click handler's vtable is a dyn Fn's: drop, size, align, call_once, call_mut, call (+0x28):
 // call(&data, event, window, app). arm64: every constructor returns through x8, and MM_BUILD takes
 // out in x8.
 
 enum { MM_BUILD, MM_PROPS, MM_WITH_ID, MM_WITH_ICON, MM_GROW, MM_CORE, MM_FLATTEN, MM_SUBNEW, MM_SOURCE, MM_NFN };
-enum { MM_NDATA };
+enum { MM_NDATA, MMD_DANGER = MM_NDATA };
 
 static const struct native_build MM_BUILDS[] = {
 #if NATIVE_LINUX
@@ -55,6 +57,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x00, 0x10, 0x00, 0x00),   // push rbp; push r15; push r14; push r13; push r12; push rbx; sub rsp, 0x1000
+     },
+     .data = {
+        [MMD_DANGER] = {0x11d9f6d7, 0x8, 0x306b4d07f4659260},   // mov byte [rsi+rax+0x1ee], 2
      }},
     {"2.0.102170",
      .fn = {
@@ -70,6 +75,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x00, 0x10, 0x00, 0x00),   // push rbp; push r15; push r14; push r13; push r12; push rbx; sub rsp, 0x1000
+     },
+     .data = {
+        [MMD_DANGER] = {0x11d9fa17, 0x8, 0x306b4d07f4659260},   // mov byte [rsi+rax+0x1ee], 2
      }},
     {"2.0.102204",
      .fn = {
@@ -85,6 +93,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x00, 0x10, 0x00, 0x00),   // push rbp; push r15; push r14; push r13; push r12; push rbx; sub rsp, 0x1000
+     },
+     .data = {
+        [MMD_DANGER] = {0x11da5d57, 0x8, 0x306b4d07f4659260},   // mov byte [rsi+rax+0x1ee], 2
      }},
     {"2.0.102217",
      .fn = {
@@ -100,6 +111,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0x00, 0x10, 0x00, 0x00),   // push rbp; push r15; push r14; push r13; push r12; push rbx; sub rsp, 0x1000
+     },
+     .data = {
+        [MMD_DANGER] = {0x1262b460, 0x8, 0x306b4d07f4659260},   // mov byte [rsi+rax+0x1ee], 2
      }},
 #elif NATIVE_WINDOWS
     {"2.0.101989",
@@ -116,6 +130,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0xb8, 0x08, 0x12, 0x00, 0x00),   // push rbp; push r15; push r14; push r13; push r12; push rsi; push rdi; push rbx; mov eax, 0x1208
+     },
+     .data = {
+        [MMD_DANGER] = {0x8d055be, 0x8, 0xc9d12716946fe37c},   // mov byte [rdx+rax+0x1ee], 2
      }},
     {"2.0.102170",
      .fn = {
@@ -131,6 +148,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0xb8, 0x08, 0x12, 0x00, 0x00),   // push rbp; push r15; push r14; push r13; push r12; push rsi; push rdi; push rbx; mov eax, 0x1208
+     },
+     .data = {
+        [MMD_DANGER] = {0x8d055be, 0x8, 0xc9d12716946fe37c},   // mov byte [rdx+rax+0x1ee], 2
      }},
     {"2.0.102217",
      .fn = {
@@ -146,6 +166,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(0x55, 0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x53, 0xb8, 0x38, 0x11, 0x00, 0x00),   // push rbp; push r15; push r14; push r13; push r12; push rsi; push rdi; push rbx; mov eax, 0x1138
+     },
+     .data = {
+        [MMD_DANGER] = {0x91fa559, 0x8, 0xc9d12716946fe37c},   // mov byte [rdx+rax+0x1ee], 2
      }},
 #elif NATIVE_MAC
     {"2.0.101989",
@@ -162,6 +185,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(A64(0xa9ba6ffc), A64(0xa90167fa), A64(0xa9025ff8), A64(0xa90357f6)),   // stp x28, x27, [sp, #-0x60]!; stp x26, x25 / x24, x23 / x22, x21
+     },
+     .data = {
+        [MMD_DANGER] = {0x1071ff970, 0x8, 0x8391930f179b86fc},   // mov w9, #2; strb w9, [x8, #0x1ee]
      }},
     {"2.0.102170",
      .fn = {
@@ -177,6 +203,9 @@ static const struct native_build MM_BUILDS[] = {
      },
      .start = {
         [MM_BUILD] = START(A64(0xa9ba6ffc), A64(0xa90167fa), A64(0xa9025ff8), A64(0xa90357f6)),   // stp x28, x27, [sp, #-0x60]!; stp x26, x25 / x24, x23 / x22, x21
+     },
+     .data = {
+        [MMD_DANGER] = {0x1071ff970, 0x8, 0x8391930f179b86fc},   // mov w9, #2; strb w9, [x8, #0x1ee]
      }},
 #endif
     {0},

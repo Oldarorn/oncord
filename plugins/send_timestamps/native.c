@@ -165,9 +165,10 @@ static int st_bad;
 static uint8_t st_pane[CB_HANDLE] __attribute__((aligned(8)));
 static uint64_t st_before, st_field_focus;
 static void *st_window, *st_app;
+static struct entity st_view;   // what draws the window, and is gone when that is closed
 
 static void st_close(void) {
-    if (st_open && st_window && st_before) cb_focus(st_window, &st_before, st_app);
+    if (st_open && st_window && st_before && entity_alive(&st_view)) cb_focus(st_window, &st_before, st_app);
     st_open = 0;
     dl_own_window(0);
 }
@@ -382,6 +383,7 @@ static void st_list(struct ov_vec *v, void *window, void **cx) {
     if (!st_window) st_before = focus, st_field_focus = 0;
     else if (!st_field_focus && focus && focus != st_before) st_field_focus = focus;
     st_window = window, st_app = cx[0];
+    memcpy(&st_view, cx + 1, sizeof st_view);
     void *style = theme_style(cx[0]);
     buf scrim, box, any;
     uint8_t *s = dl_div(scrim);

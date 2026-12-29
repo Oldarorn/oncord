@@ -22,7 +22,7 @@
 #define CM_GROUP_ID "oncord-menu"
 #define CM_ROW_ID 0x1a0           // a row's id (CM_SNEW writes it)
 #define CM_SUBMENU_AT 0x49f       // a row with a submenu: an arrow, and CM_SSUB's rows
-#define CM_COLOR_AT 0x4aa
+#define CM_COLOR_AT 0x4aa         // u8, as ME_COLOR_AT, but in a server menu's row (CMD_DANGER)
 
 static const struct native_build *cm_b;
 static struct me_item_fns cm_fns;
@@ -86,7 +86,7 @@ static int cm_server_row(uint8_t *row, const struct me_entry *e, const void *ctx
     buf label;
     text(label, e->label);
     CALL_OUT((cm_snew_fn)NATIVE_AT(cm_b, CM_SNEW), row, id, strlen(id), label);
-    if (e->top == ME_BEFORE_REPORT) row[CM_COLOR_AT] = ME_COLOR_DANGER;
+    if (e->top == ME_BEFORE_REPORT && cm_b->data[CMD_DANGER].addr) row[CM_COLOR_AT] = ME_COLOR_DANGER;
     return 1;
 }
 

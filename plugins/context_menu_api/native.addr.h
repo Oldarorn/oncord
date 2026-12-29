@@ -32,6 +32,7 @@
 //            submenu of the row with that id ("mute-guild"; a jump table on the length)
 // CMD_SUBMENU_FLAG  sets the byte at a row's +0x49f: it has a submenu. "Mute Server" and the others that also do
 //                   something on a click have +0x4a4 set too; "Move to..." doesn't, and a click opens its submenu.
+// CMD_DANGER        makes a row red, the byte at its +0x4aa: what the code after a CM_SNEW call does. Optional.
 
 // The role's menu, optional (entries past CM_NFN / CMD_NDATA). Its rows are MenuItems:
 // CM_RMENU     a mention's builder: build(out: &mut Option<Vec>, server: Option<u64> as (tag, id),
@@ -63,7 +64,7 @@ enum { CM_USER, CM_ROWS, CM_PROPS, CM_WITH_ID, CM_WITH_ICON, CM_GROW, CM_CORE, C
        CM_RMENU = CM_NFN, CM_RPROFILE, CM_RDEPLOY, CM_GMENU, CM_VIEWER, CM_VIEWER_MAP,
        CM_CMENU };
 enum { CMD_USER_SITE, CMD_DM_SITE, CMD_SERVER_SITE, CMD_SUBMENU_FLAG, CMD_NDATA,
-       CMD_SERVER_SITE2 = CMD_NDATA, CMD_RPROFILE_SITE };
+       CMD_SERVER_SITE2 = CMD_NDATA, CMD_RPROFILE_SITE, CMD_DANGER };
 
 static const struct native_build CM_BUILDS[] = {
 #if NATIVE_LINUX
@@ -110,6 +111,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SERVER_SITE] = {0x102b5d75, 0x5, 0x5e6c6265476eb202},   // call CM_SROWS, in the server builder
         [CMD_SUBMENU_FLAG] = {0x13ee6145, 0x7, 0xcaacd8db8fdc9124},  // mov byte [rbx+0x49f], 1: in its constructor
         [CMD_RPROFILE_SITE] = {0xbb995f9, 0x6, 0x1fae6db392d8463d},  // call [rip+x] -> CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x102b4c18, 0x7, 0xec60ffe615747beb},   // mov byte [rsi+0x4aa], 2
      }},
     {"2.0.102170",
      .fn = {
@@ -154,6 +156,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SERVER_SITE] = {0x102b60b5, 0x5, 0x5e6c6265476eb202},   // call CM_SROWS, in the server builder
         [CMD_SUBMENU_FLAG] = {0x13ee6485, 0x7, 0xcaacd8db8fdc9124},  // mov byte [rbx+0x49f], 1: in its constructor
         [CMD_RPROFILE_SITE] = {0xbb99939, 0x6, 0x313f7da56bcd1493},  // call [rip+x] -> CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x102b4f58, 0x7, 0xec60ffe615747beb},   // mov byte [rsi+0x4aa], 2
      }},
     {"2.0.102204",
      .fn = {
@@ -198,6 +201,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SERVER_SITE] = {0x102bc3f5, 0x5, 0x5e6c6265476eb202},   // call CM_SROWS, in the server builder
         [CMD_SUBMENU_FLAG] = {0x13eefb05, 0x7, 0xcaacd8db8fdc9124},  // mov byte [rbx+0x49f], 1: in its constructor
         [CMD_RPROFILE_SITE] = {0xbb9b8f9, 0x6, 0xf9f6c051434223b4},  // call [rip+x] -> CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x102bb298, 0x7, 0xec60ffe615747beb},   // mov byte [rsi+0x4aa], 2
      }},
     {"2.0.102217",
      .fn = {
@@ -237,6 +241,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SERVER_SITE] = {0x103b1814, 0x5, 0x5e6c6265476eb202},   // call CM_SROWS, in the server builder
         [CMD_SUBMENU_FLAG] = {0x1490cb25, 0x7, 0xcaacd8db8fdc9124},  // mov byte [rbx+0x49f], 1: in its constructor
         [CMD_RPROFILE_SITE] = {0xbe8567c, 0x6, 0xc1e7f09a5bc18db9},  // call [rip+x] -> CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x103b06b7, 0x7, 0xec60ffe615747beb},   // mov byte [rsi+0x4aa], 2
      }},
 #elif NATIVE_WINDOWS
     {"2.0.101989",
@@ -283,6 +288,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SUBMENU_FLAG] = {0xa01c7d9,  0x7, 0xcaacd8db8fdc9124},  // mov byte [rbx+0x49f], 1: in its constructor
         [CMD_SERVER_SITE2] = {0x122ef3d6, 0x5, 0x7396c7d641cb24f5},   // the same, its other copy of that end
         [CMD_RPROFILE_SITE] = {0x13b2031, 0x5, 0x5ed836cf52d75085},  // call CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x122ef32a, 0x7, 0x44cb0204e451edbf},   // mov byte [rdx+0x4aa], 2
      }},
     {"2.0.102170",
      .fn = {
@@ -328,6 +334,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SUBMENU_FLAG] = {0xa01c7d9,  0x7, 0xcaacd8db8fdc9124},  // mov byte [rbx+0x49f], 1: in its constructor
         [CMD_SERVER_SITE2] = {0x122f4c86, 0x5, 0x7396c7d641cb24f5},   // the same, its other copy of that end
         [CMD_RPROFILE_SITE] = {0x13b2031, 0x5, 0x5ed836cf52d75085},  // call CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x122f4bda, 0x7, 0x44cb0204e451edbf},   // mov byte [rdx+0x4aa], 2
      }},
     {"2.0.102217",
      .fn = {
@@ -368,6 +375,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SUBMENU_FLAG] = {0xac4f93b,  0x7, 0xcaacd8db8fdc9124},  // mov byte [rbx+0x49f], 1: in its constructor
         [CMD_SERVER_SITE2] = {0x12f2b892, 0x5, 0xe59de53a4d2931b2},   // the same, its other copy of that end
         [CMD_RPROFILE_SITE] = {0xefd3a1,  0x5, 0x6b917c8df463bf78},  // call CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x12f2b7e6, 0x7, 0x44cb0204e451edbf},   // mov byte [rdx+0x4aa], 2
      }},
 #elif NATIVE_MAC
     {"2.0.101989",
@@ -413,6 +421,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SERVER_SITE]  = {0x105706cec, 0x4, 0xf14c93be8a92ce92},   // bl CM_SROWS, the server builder's end
         [CMD_SUBMENU_FLAG] = {0x109189e04, 0x8, 0xcaa121e24f8fec18},   // mov w8, #1; strb w8, [x19, #0x49f]
         [CMD_RPROFILE_SITE] = {0x100e573d0, 0x4, 0xafb3bee2dbc5c25f},  // bl CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x1057132bc, 0x8, 0x90c4b13ccb4cd294},   // mov w8, #2; strb w8, [x22, #0x4aa]
      }},
     {"2.0.102170",
      .fn = {
@@ -457,6 +466,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SERVER_SITE]  = {0x105706cec, 0x4, 0xf14c93be8a92ce92},   // bl CM_SROWS, the server builder's end
         [CMD_SUBMENU_FLAG] = {0x109189e04, 0x8, 0xcaa121e24f8fec18},   // mov w8, #1; strb w8, [x19, #0x49f]
         [CMD_RPROFILE_SITE] = {0x100e573d0, 0x4, 0xafb3bee2dbc5c25f},  // bl CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x1057132bc, 0x8, 0x90c4b13ccb4cd294},   // mov w8, #2; strb w8, [x22, #0x4aa]
      }},
     {"2.0.102217",
      .fn = {
@@ -496,6 +506,7 @@ static const struct native_build CM_BUILDS[] = {
         [CMD_SERVER_SITE]  = {0x105435898, 0x4, 0xf14c93be8a92ce92},   // bl CM_SROWS, the server builder's end
         [CMD_SUBMENU_FLAG] = {0x1097daff0, 0x8, 0xcaa121e24f8fec18},   // mov w8, #1; strb w8, [x19, #0x49f]
         [CMD_RPROFILE_SITE] = {0x100d41ea4, 0x4, 0xca38a524afc17391},  // bl CM_RDEPLOY, in CM_RPROFILE
+        [CMD_DANGER] = {0x1053b0154, 0x8, 0x90c4b13ccb4cd294},   // mov w8, #2; strb w8, [x22, #0x4aa]
      }},
 #endif
     {0},

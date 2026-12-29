@@ -142,6 +142,7 @@ static void mm_install(const struct native_build *b) {
     mm_fns.with_id = (void *)NATIVE_AT(b, MM_WITH_ID);
     mm_fns.with_icon = (void *)NATIVE_AT(b, MM_WITH_ICON);
     mm_fns.grow = (void *)NATIVE_AT(b, MM_GROW);
+    me_danger = b->data[MMD_DANGER].addr != 0;
     mm_orig_build = (mm_build_fn)native_hook(b, MM_BUILD, MM_DETOUR);
 #if NATIVE_MAC
     oncord_mm_orig = (void *)mm_orig_build;

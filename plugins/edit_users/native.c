@@ -53,6 +53,9 @@ static const char *eu_id, *eu_who, *eu_face;
 static const char *eu_text[EU_NFIELDS];
 static uint64_t eu_before;
 static void *eu_window, *eu_app;
+static struct entity eu_view;   // what draws the window, and is gone when that is closed
+
+static int eu_there(void) { return eu_window && entity_alive(&eu_view); }
 
 // A field takes the keyboard when it is first drawn. So they come one after the other, the last one
 // first: the name has the keyboard in the end, and Tab knows the focus id of each.
@@ -71,13 +74,13 @@ static void eu_give_focus(uint64_t id) {
 }
 
 static void eu_close(void) {
-    if (eu_open && eu_window && eu_before) eu_give_focus(eu_before);
+    if (eu_open && eu_before && eu_there()) eu_give_focus(eu_before);
     eu_open = 0;
     dl_own_window(0);
 }
 
 static void eu_next_field(void) {
-    if (!eu_open || !eu_window) return;
+    if (!eu_open || !eu_there()) return;
     uint64_t now = eu_focused(eu_window);
     int f = EU_NFIELDS - eu_shown;
     uint64_t was = f + 1 < EU_NFIELDS ? eu_focus_id[f + 1] : eu_before;
@@ -246,6 +249,7 @@ static void eu_list(struct ov_vec *v, void *window, void **cx) {
     if (!cx || !eu_open || !dl_can_draw()) return;
     int first = !eu_window;
     eu_window = window, eu_app = cx[0];
+    memcpy(&eu_view, cx + 1, sizeof eu_view);
     if (first) {
         eu_before = eu_focused(window);
         memset(eu_focus_id, 0, sizeof eu_focus_id);

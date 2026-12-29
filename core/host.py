@@ -18,10 +18,11 @@ ONCORD_COMMAND_IDS = tuple(str(int(ONCORD_USER_ID) + 1000 + i) for i in range(10
 
 api_hooks = {
     "send_event": lambda event, data: None,
-    "notify": lambda text: None,
+    "notify": lambda text, **more: None,
     "notice": lambda title, body="": False,  # "notify" with a title
     "settings": dict,
     "save_config": lambda name, cfg: None,
+    "save_keys": lambda name, keys: None,
     "my_id": lambda: None,
     "resend_presence": lambda: None,
     "log": lambda text: None,
@@ -38,8 +39,8 @@ def log_line(text):
     api_hooks["log"](text)
 
 
-def notify(text):
-    api_hooks["notify"](text)
+def notify(text, **more):
+    api_hooks["notify"](text, **more)
 
 
 def config(name, default=None):
@@ -49,3 +50,8 @@ def config(name, default=None):
 
 def save_config(name, cfg):
     api_hooks["save_config"](name, cfg)
+
+
+def save_keys(name, keys):
+    """Only these; what else is saved for the plugin stays, also if something changes it at the same time."""
+    api_hooks["save_keys"](name, keys)

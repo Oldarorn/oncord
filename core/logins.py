@@ -372,6 +372,12 @@ def connection_data(make):
 nowhere = _new()  # for what no connection sent
 
 
+def this_connection():
+    """The one that sent the event, or None."""
+    here = getattr(_now, "connection", None)
+    return None if here is nowhere else here
+
+
 @contextlib.contextmanager
 def using(login, connection=None):
     before = current(), getattr(_now, "connection", None)

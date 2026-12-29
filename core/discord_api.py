@@ -119,8 +119,8 @@ def route_of(method, path):
     return method.upper() + " " + p
 
 
-def _calling_plugin():
-    """The NAME of the plugin whose code called api(), or None."""
+def calling_plugin():
+    """The NAME of the plugin whose code is being run, or None."""
     f = sys._getframe(2)
     while f is not None:
         g = f.f_globals
@@ -362,7 +362,7 @@ def api(method, path, body=None, timeout=10):
         return _unsure(auto)
     if _limiter.auth_bad is not None and _limiter.auth_bad == login[0].get("authorization"):
         return _refused("Discord said the login is no longer valid")
-    plugin = _calling_plugin()
+    plugin = calling_plugin()
     reads = method in ("GET", "HEAD") or any(r.match(path.split("?")[0]) for r in READ_ONLY_POSTS)
     if auto and plugin is not None and not api_hooks["plugin_enabled"](plugin):
         return _refused(f"{plugin} is off")

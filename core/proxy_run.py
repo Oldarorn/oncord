@@ -11,7 +11,6 @@ PARTS = {
     "proxyserver": "Proxyserver",
     "script": "ScriptLoader",
     "next_layer": "NextLayer",
-    "tlsconfig": "TlsConfig",
     "errorcheck": "ErrorCheck",
 }
 
@@ -24,12 +23,17 @@ def mitmdump(args=None):
     from mitmproxy.tools import cmdline
     from mitmproxy.tools.main import run
 
+    import upstream  # only now: it needs one of the parts
+
     class Proxy(Master):
         def __init__(self, options):
             super().__init__(options, with_termlog=True)
             for module, name in PARTS.items():
                 self.addons.add(getattr(importlib.import_module(f"{spec.name}.{module}"), name)())
+            self.addons.add(upstream.DiscordTls())
+            upstream.use_every_address(self.event_loop)
 
+    upstream.prepare()
     run(Proxy, cmdline.mitmdump, sys.argv[1:] if args is None else args)
 
 

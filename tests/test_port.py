@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "re"))
 if not all(importlib.util.find_spec(m) for m in ("capstone", "numpy")):
-    print("skipped: port.py needs capstone and numpy")
+    print("SKIPPED: port.py needs capstone and numpy")
     sys.exit(0)
 
 from binary import Binary, ThreadLocals, fnv1a

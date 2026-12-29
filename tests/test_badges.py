@@ -111,9 +111,16 @@ def test_badges():
     assert cdn("/badge-icons/oncord_contributor.png").content == WEBP
     online = True
     assert cdn("/badge-icons/8a88d63823d8a71cd5e390baa45efa02.png") is None
-    assert cdn("/badge-icons/oncord_missing.png") is None
-    assert cdn("/badge-icons/oncord_junk.png") is None
-    assert cdn("/badge-icons/oncord_..%2fx.png") is None
+    assert cdn("/badge-icons/oncord_missing.png").status_code == 404
+    assert cdn("/badge-icons/oncord_junk.png").status_code == 404
+    assert cdn("/badge-icons/oncord_..%2fx.png").status_code == 404
+    turn_on()
+    oncord.CONFIG.write_text(json.dumps({"plugins": {"OncordBadges": False}}))
+    fetched.clear()
+    for name in ("oncord_dev.png?size=64", "oncord_dev", "ONCORD_dev.png", "streak_oncord_3.png"):
+        assert cdn("/badge-icons/" + name).status_code == 404, "off: Discord never hears of it"
+    assert cdn("/badge-icons/8a88d63823d8a71cd5e390baa45efa02.png?size=64") is None and not fetched
+    turn_on("OncordBadges")
 
     fetched.clear()
     naps = []

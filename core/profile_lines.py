@@ -9,10 +9,10 @@ from urllib.parse import parse_qs, urlsplit
 
 import paths
 from files import until_written, write_atomic
+from texts import one_line
 
 KEEP = 60  # people per file
 PROFILE = re.compile(r"^/users/(\d+)/profile$")
-CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
 
 BUTTONS = "b"  # with a picture before each
 LABELS = "p"  # with a coloured dot
@@ -31,7 +31,7 @@ def opened(req, data):
 def item(text, picture="", command="", second="", colour=None):
     """command: for the plugin's on_command on a click, or "channel <id>" to open that channel."""
     colour = f"{colour:06x}" if colour else ""
-    return "\x1f".join(CONTROL.sub(" ", str(x or "")) for x in (text, picture, command, second, colour))
+    return "\x1f".join(one_line(x or "") for x in (text, picture, command, second, colour))
 
 
 class Sections:
@@ -47,7 +47,7 @@ class Sections:
     def set(self, uid, gid, look, heading, items, first=0):
         """gid None: everywhere. No items: remove it. first: how many show before a click on "+3 more", 0 for all."""
         key = (str(uid), str(gid or 0))
-        line = "\t".join([look, str(first), CONTROL.sub(" ", heading), *items]) if items else None
+        line = "\t".join([look, str(first), one_line(heading), *items]) if items else None
         with self.lock:
             old = self.lines.pop(key, None)
             if line:

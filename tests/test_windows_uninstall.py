@@ -57,5 +57,13 @@ moved = re.findall(r'insertmacro \$\{STEP\} "([^"]+)"', script) + ["proxy"]
 assert sorted(written) == sorted([*moved, "app.ico"]), (written, moved)
 assert main.index("EachFile MoveAway") < main.index('MoveAway "proxy"') < main.index('File /r "proxy"')
 assert main.index('File "VERSION"') < main.index("EachFile PutBack") < main.index("Abort") < main.index("DropOld")
+# an update that can't replace a file: it tries for 20 s, puts all back, opens oncord, says so, and always ends
+failed = main[main.index("EachFile PutBack") : main.index("    Abort")]
+assert "$R9 < 20000" in failed and failed.index("Goto try_again") < failed.index("MessageBox MB_RETRYCANCEL")
+asks = failed.index("${AndIfNot} ${Silent}")
+assert asks < failed.index("MB_RETRYCANCEL") < failed.index("Call Relaunch") < failed.index("MessageBoxTimeoutW")
+assert "MB_TOPMOST|MB_SETFOREGROUND" in failed and "i 60000)" in failed
+move = script[script.index("!macro MoveAway") : script.index("!macro PutBack")]
+assert '${OrIfNot} ${FileExists} "$INSTDIR\\${ITEM}"' in move, "a file that is gone isn't waited for"
 assert "SetOverwrite try" in main and "WriteRegStr" not in main[: main.index("Abort")]
 print("windows uninstall ok")

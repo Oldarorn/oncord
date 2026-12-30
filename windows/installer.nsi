@@ -50,7 +50,8 @@ VIAddVersionKey "Comments" "https://github.com/orqz/oncord"
 ; deleted, but it can be renamed: the old files move to NAME.$Old.old, and move back if anything
 ; can't be replaced. oncord.exe deletes what is left of them later (windows/oncord.py).
 Var Old
-Var Failed
+Var Failed   ; 1: a file couldn't be moved, 2: a new one couldn't be written
+Var Since
 
 !macro MoveAway ITEM
   ${If} $Failed = 0
@@ -60,6 +61,7 @@ Var Failed
       ClearErrors
       Rename "$INSTDIR\${ITEM}" "$INSTDIR\${ITEM}.$Old.old"
       ${IfNot} ${Errors}
+      ${OrIfNot} ${FileExists} "$INSTDIR\${ITEM}"   ; the antivirus has removed it meanwhile
         ${ExitDo}
       ${EndIf}
       IntOp $R9 $R9 + 1
@@ -76,6 +78,8 @@ Var Failed
   ${If} ${FileExists} "$INSTDIR\${ITEM}.$Old.old"
     Delete "$INSTDIR\${ITEM}"
     Rename "$INSTDIR\${ITEM}.$Old.old" "$INSTDIR\${ITEM}"
+  ${ElseIf} $Failed = 2   ; the version that was here had none
+    Delete "$INSTDIR\${ITEM}"
   ${EndIf}
 !macroend
 
@@ -111,6 +115,9 @@ Section "oncord" SecMain
   SetOutPath "$INSTDIR"
   SetOverwrite try   ; a file that can't be written sets the error flag
   install_again:
+  System::Call 'kernel32::GetTickCount()i.s'
+  Pop $Since
+  try_again:
   ; the old proxy must let go of its files
   nsExec::Exec 'taskkill /F /IM oncord-proxy.exe'
   Pop $R9
@@ -132,20 +139,35 @@ Section "oncord" SecMain
     File "oncord-arm64.dll"
     File "VERSION"
     ${If} ${Errors}
-      StrCpy $Failed 1
+      StrCpy $Failed 2
     ${EndIf}
   ${EndIf}
-  ${If} $Failed = 1
+  ${If} $Failed <> 0
     !insertmacro EachFile PutBack
     ${If} ${FileExists} "$INSTDIR\proxy.$Old.old"
       RMDir /r "$INSTDIR\proxy"
       Rename "$INSTDIR\proxy.$Old.old" "$INSTDIR\proxy"
     ${EndIf}
-    ReadEnvStr $R9 ONCORD_NO_DIALOG
-    ${If} $R9 == ""   ; also in a silent update
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_TOPMOST "oncord couldn't be updated: Windows didn't let it replace its files.$\r$\n$\r$\nQuit Discord (right-click its tray icon, Quit Discord), then click Retry. If that doesn't help, your antivirus may be blocking a file. Cancel keeps the version you have." IDRETRY install_again
+    ; an antivirus that has just found something holds that file for about 12 s
+    System::Call 'kernel32::GetTickCount()i.s'
+    Pop $R9
+    IntOp $R9 $R9 - $Since
+    ${If} $R9 < 20000
+      Sleep 1000
+      Goto try_again
     ${EndIf}
-    Call Relaunch
+    ReadEnvStr $R9 ONCORD_NO_DIALOG
+    ${If} $R9 == ""
+    ${AndIfNot} ${Silent}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_TOPMOST|MB_SETFOREGROUND "oncord couldn't be updated: Windows didn't let it replace its files.$\r$\n$\r$\nQuit Discord (right-click its tray icon, Quit Discord), then click Retry. If that doesn't help, your antivirus may be blocking a file. Cancel keeps the version you have." IDRETRY install_again
+    ${EndIf}
+    Call Relaunch   ; before the box: Discord opens in any case
+    ${If} $R9 == ""
+    ${AndIf} ${Silent}   ; maybe nobody is there to answer: the box closes by itself after a minute, and the setup ends
+      StrCpy $R8 "oncord couldn't be updated: Windows didn't let it replace its files. Your antivirus may be blocking one.$\r$\n$\r$\nThe version you had is back. You can get the new one from oncord.dev."
+      ; MB_ICONEXCLAMATION, MB_SETFOREGROUND, MB_TOPMOST
+      System::Call 'user32::MessageBoxTimeoutW(p 0, t R8, t "oncord", i 0x50030, i 0, i 60000)'
+    ${EndIf}
     Abort
   ${EndIf}
   !insertmacro EachFile DropOld

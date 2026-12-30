@@ -7,6 +7,7 @@ import importlib
 import importlib.util
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -200,7 +201,8 @@ class Windows:
 
     CREATE_NO_WINDOW = DETACHED_PROCESS = DEVNULL = 0
 
-    exit, blocked = 0, ()  # of oncord-inject.exe; the programs that can't start
+    pid, exit, blocked = 40, 0, ()  # of oncord-inject.exe; the programs that can't start
+    ends_with = {}  # what oncord-inject.exe leaves open, as programs
 
     def __init__(self, **programs):
         self.open = {f"{name}.exe": ours for name, ours in programs.items()}
@@ -222,7 +224,7 @@ class Windows:
             raise FileNotFoundError(cmd[0])
         self.started.append(cmd)
         self.env = _kw.get("env")
-        return SimpleNamespace(wait=lambda: self.exit)
+        return SimpleNamespace(pid=self.pid, wait=lambda: self.open.update(self.ends_with) or self.exit)
 
 
 def test_proxy_port():
@@ -436,6 +438,42 @@ def test_blocked_program():
             assert e.winerror == 8  # something else: said as it is
 
 
+def test_ends_only_its_own_child():
+    """Three programs with one name: the one that the ended program had started, a stranger, and one whose parent is
+    another program that ended."""
+    win = load("oncord")
+    if sys.platform != "win32":
+        assert win.end_child(None, "Discord.exe") is False
+        return
+    python = getattr(sys, "_base_executable", sys.executable)  # a venv's own only starts that one
+    sleeps = [python, "-c", "import time; time.sleep(120)"]
+    code = f"import subprocess, sys; print(subprocess.Popen({sleeps}, stdout=subprocess.DEVNULL).pid); sys.exit(5)"
+
+    def start_and_end():
+        p = subprocess.Popen([python, "-c", code], stdout=subprocess.PIPE, text=True)
+        return p, p.communicate()[0].strip()
+
+    def runs(pid):
+        return bool(win.tasklist("/fi", f"pid eq {pid}"))
+
+    stranger = subprocess.Popen(sleeps)
+    (first, child), (second, other) = start_and_end(), start_and_end()
+    try:
+        assert first.returncode == 5 and runs(child) and runs(other)
+        name = Path(python).name
+        assert win.end_child(first, "Discord.exe") is True and runs(child), "another name"
+        assert win.end_child(first, name.upper()) is True
+        for _ in range(50):
+            if not runs(child):
+                break
+            time.sleep(0.1)
+        assert not runs(child) and runs(other) and stranger.poll() is None
+        assert win.end_child(first, name) is True, "nothing left"
+    finally:
+        stranger.kill()
+        win.end_child(second, name)
+
+
 def test_canary():
     win = load("oncord")
     home = tmp / "canary"
@@ -506,10 +544,15 @@ def test_canary():
         dll.write_text("new")
         assert run(w) is None and w.started[1:] == [start] and not asked and not w.killed
 
-        setup.unlink()
         without = "\n\nDiscord opens without oncord for now."
         update = exe.parent.parent / "Update.exe"
         normal, plain = [str(update), "--processStart", "DiscordCanary.exe"], [str(exe), "discord://-/x"]
+        # what an antivirus took isn't put back without a word, though the setup is still here
+        inject.unlink()
+        w = Windows(Discord=False)
+        assert run(w) == 1 and asked == [win.MISSING.format(inject) + without] and w.started == [normal]
+        inject.write_text("new")
+        setup.unlink()
         for f in (dll, inject):
             f.unlink()
             for blocked, opened in (((), normal), (("Update.exe",), plain)):
@@ -529,6 +572,21 @@ def test_canary():
         w = Windows()
         w.exit = 1
         assert run(w) is None and w.started == [start, normal] and not asked
+        # an antivirus ended it: before Discord ran, or when it already did
+        told = [win.BLOCKED.format(inject.name) + without]
+        unsure = [win.BLOCKED.format(inject.name) + win.LEFT_OPEN + without]
+        for ours, sure, opened, said in (
+            (False, True, [start, normal], told),
+            (False, False, [start, normal], unsure),
+            (True, True, [start], []),
+        ):
+            w, asked_for = Windows(), []
+            w.exit, w.ends_with = 5, {exe.name: ours}
+            win.end_child = lambda parent, name, sure=sure, seen=asked_for: seen.append((parent.pid, name)) or sure
+            assert run(w) == (1 if said else None) and w.started == opened, w.started
+            assert asked_for == ([(w.pid, exe.name)] if said else []) and asked == said, (asked_for, asked)
+            # somebody can have opened a Discord meanwhile: none is ended by its name
+            assert not w.killed and exe.name in w.open, w.killed
 
         del os.environ["ONCORD_CANARY"]
         no, refreshed = discord_installs.NO_CANARY, []
@@ -590,6 +648,7 @@ if __name__ == "__main__":
     test_proxy_port()
     test_proxy_start()
     test_blocked_program()
+    test_ends_only_its_own_child()
     test_canary()
     test_proxy_ends()
     print("windows launcher ok")

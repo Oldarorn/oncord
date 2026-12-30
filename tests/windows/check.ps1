@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Windows check with the real Discord Phoenix, run by windows-check.yml. Expects dist\ to hold
-# oncord.exe, proxy\oncord-proxy.exe, oncord-inject.exe and oncord.dll.
+# oncord.exe, oncord-proxy.exe, oncord-inject.exe and oncord.dll.
 # -Arch arm64: the ARM64 Phoenix, hooks and proxy. There the native part must say it is off.
 param([ValidateSet("x64", "arm64")][string]$Arch = "x64")
 $ErrorActionPreference = "Stop"
@@ -27,7 +27,7 @@ function Proxy-Ends {
 }
 
 Write-Host "== 1. the proxy on its own"
-$proxy = Start-Process -PassThru -WindowStyle Hidden (Join-Path $dist "proxy\oncord-proxy.exe") `
+$proxy = Start-Process -PassThru -WindowStyle Hidden (Join-Path $dist "oncord-proxy.exe") `
     -ArgumentList "--listen-host", "127.0.0.1", "--set", "confdir=$data\mitmproxy", `
                   "--mode", "reverse:https://discord.com@$port", "--set", "keep_host_header=true" `
     -RedirectStandardOutput "$out\proxy-alone.out.log" -RedirectStandardError "$out\proxy-alone.err.log"

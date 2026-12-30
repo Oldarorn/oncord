@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// What Windows shows about the hooks in Properties > Details. The Makefile sets NUMBERS, VERSION, NAME and, for the
+// DLLs, DLL.
+#define TEXT_OF(x) #x
+#define TEXT(x) TEXT_OF(x)
+
+#ifndef DLL
+1 24 "inject.manifest"   // it runs with the user's own rights
+#endif
+
+1 VERSIONINFO
+FILEVERSION NUMBERS
+PRODUCTVERSION NUMBERS
+FILEFLAGSMASK 0x3f
+FILEFLAGS 0
+FILEOS 0x40004
+#ifdef DLL
+FILETYPE 2
+#else
+FILETYPE 1
+#endif
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "orqz"
+#ifdef DLL
+            VALUE "FileDescription", "oncord's part inside Discord"
+            VALUE "ProductVersion", TEXT(VERSION)
+#else
+            VALUE "FileDescription", "Starts Discord with oncord.dll loaded"
+#endif
+            VALUE "FileVersion", TEXT(VERSION)
+            VALUE "LegalCopyright", "GNU GPL, version 3 or later"
+            VALUE "OriginalFilename", TEXT(NAME)
+            VALUE "ProductName", "oncord"
+            VALUE "Comments", "https://github.com/orqz/oncord"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

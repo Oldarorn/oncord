@@ -47,7 +47,9 @@ for path in always + asked:
     assert path not in (LOCAL[:-1], HOME[:-1], "$R2") and "petpet" not in path and "launcher-backup" not in path, path
 
 again = section[section.index("${Do}") : section.index("${LoopUntil}")]
-assert {"$INSTDIR\\oncord.dll", "$INSTDIR\\oncord-arm64.dll", "$INSTDIR\\oncord*.old"} <= set(deletes(again)), again
+assert {"$INSTDIR\\oncord.dll", "$INSTDIR\\oncord-arm64.dll", "$INSTDIR\\oncord*.old", "$INSTDIR\\proxy"} <= set(
+    deletes(again)
+), again
 
 main = script[script.index('Section "oncord" SecMain') : script.index("SectionEnd")]
 written = re.findall(r'^ +File (?:/r )?"([^"]+)"', main, re.M)

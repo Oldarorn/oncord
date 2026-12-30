@@ -56,7 +56,7 @@ $p = Start-Process -Wait -PassThru (Resolve-Path $Setup) "/S"
 $held.Close()
 if (-not $p.ExitCode) { throw "the setup says it worked with a file it couldn't replace" }
 if ((Get-Content "$app\VERSION") -ne "old") { throw "a new VERSION with old files" }
-foreach ($f in "oncord.exe", "oncord.dll", "oncord-arm64.dll", "proxy\oncord-proxy.exe", "proxy\LICENSE.txt", "proxy\THIRD-PARTY.txt") {
+foreach ($f in "oncord.exe", "oncord.dll", "oncord-arm64.dll", "oncord-proxy.exe", "proxy\LICENSE.txt", "proxy\THIRD-PARTY.txt") {
     if (-not (Test-Path "$app\$f")) { throw "$f wasn't put back" }
 }
 Start-Process -Wait (Resolve-Path $Setup) "/S"
@@ -80,7 +80,7 @@ function Close-Discord {
 }
 $sleep = "-NoProfile", "-Command", "Start-Sleep", "600"
 # an antivirus took a file
-foreach ($file in $dll, "$app\oncord-inject.exe", "$app\proxy\oncord-proxy.exe") {
+foreach ($file in $dll, "$app\oncord-inject.exe", "$app\oncord-proxy.exe") {
     Get-Process oncord-proxy -ErrorAction SilentlyContinue | Stop-Process -Force
     Start-Sleep 1
     Move-Item $file "$file.away"

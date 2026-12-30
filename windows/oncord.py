@@ -190,18 +190,18 @@ def port_open():
 
 
 def proxy_cmd():
-    # beside us before v0.1.6
-    for exe in (ROOT / "proxy" / "oncord-proxy.exe", ROOT / "oncord-proxy.exe"):
-        if exe.exists():
-            return [str(exe)]
-    if getattr(sys, "frozen", False):
-        return [str(ROOT / "proxy" / "oncord-proxy.exe")]  # missing
+    exe = ROOT / "oncord-proxy.exe"
+    if exe.exists() or getattr(sys, "frozen", False):
+        return [str(exe)]
     venv = ROOT / ".venv" / "Scripts" / "python.exe"
     python = str(venv) if venv.exists() else "python"
     return [python, str(ROOT / "core" / "proxy_run.py"), "-s", str(ROOT / "core" / "oncord.py")]
 
 
-MISSING = "oncord: {} is missing. Reinstall oncord (your antivirus may have removed it)."
+MISSING = (
+    "oncord: {} is missing, your antivirus may have removed it. A newer version of oncord may fix this: "
+    "look on oncord.dev, or ask in #help on our Discord server."
+)
 
 
 BLOCKED = (
@@ -295,6 +295,74 @@ def proxy_answers(seconds=15):
         except OSError:
             time.sleep(0.2)
     return False
+
+
+LEFT_OPEN = " If Discord doesn't open now, end it in Task Manager and open it again."
+
+
+def end_child(parent, name):
+    """Ends the program called name that parent, a Popen that has ended, had started. No other one: somebody can have
+    opened Discord meanwhile. False if Windows doesn't say which it is; then nothing is ended."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class Process(ctypes.Structure):  # PROCESSENTRY32W
+        _fields_ = [
+            ("size", wintypes.DWORD),
+            ("usage", wintypes.DWORD),
+            ("pid", wintypes.DWORD),
+            ("heap", ctypes.c_size_t),
+            ("module", wintypes.DWORD),
+            ("threads", wintypes.DWORD),
+            ("parent", wintypes.DWORD),
+            ("priority", wintypes.LONG),
+            ("flags", wintypes.DWORD),
+            ("exe", wintypes.WCHAR * 260),
+        ]
+
+    k = ctypes.WinDLL("kernel32")
+    k.CreateToolhelp32Snapshot.restype = k.OpenProcess.restype = wintypes.HANDLE
+    k.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(Process)]
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(ctypes.c_uint64)] * 4
+    k.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    def since(process):
+        times = [ctypes.c_uint64() for _ in range(4)]
+        return times[0].value if k.GetProcessTimes(process, *map(ctypes.byref, times)) else 0
+
+    found = k.CreateToolhelp32Snapshot(2, 0)  # TH32CS_SNAPPROCESS
+    if found in (None, ctypes.c_void_p(-1).value):
+        return False
+    children = []
+    try:
+        p = Process(size=ctypes.sizeof(Process))
+        more = k.Process32FirstW(found, ctypes.byref(p))
+        if not more:
+            return False
+        while more:
+            if p.parent == parent.pid and p.exe.lower() == name.lower():
+                children.append(p.pid)
+            more = k.Process32NextW(found, ctypes.byref(p))
+    finally:
+        k.CloseHandle(found)
+    began, sure = since(int(parent._handle)), True
+    for pid in children:
+        process = k.OpenProcess(0x1001, False, pid)  # PROCESS_TERMINATE, PROCESS_QUERY_LIMITED_INFORMATION
+        try:
+            born = since(process) if process else 0
+            if not (began and born):
+                sure = False
+            elif born >= began:  # an older one's parent had the same number once
+                sure = bool(k.TerminateProcess(process, 1)) and sure
+        finally:
+            if process:
+                k.CloseHandle(process)
+    return sure
 
 
 def available_port(port):
@@ -532,12 +600,22 @@ def launcher_module():
     return core_module("launcher")
 
 
-# Programs we start are PyInstaller programs too. With this one's settings, a child that outlives us would
-# look for our deleted temp folder ("Failed to load Python DLL").
+# Programs we start are PyInstaller programs too, and the setup of an older oncord starts one that unpacks itself: with
+# this one's settings it would look for its files in our folder.
 os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
 
 
+def leave_dll_folder():
+    """PyInstaller has Windows look for DLLs in our folder too, and every program we start inherits that: Discord would
+    load our copies, and an update couldn't replace them."""
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        import ctypes
+
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
+
+
 def main():
+    leave_dll_folder()
     if len(sys.argv) > 1 and sys.argv[1] == "stop":
         stop_proxy()
         drop_replaced()
@@ -590,10 +668,10 @@ def open_phoenix(phoenix, name):
     if pe_machine(phoenix) not in (*HOOKS, None):  # None: unreadable, try x64 as before
         raise Broken(f"oncord: {phoenix} is for a CPU oncord doesn't support (x64 and ARM64 only).")
     inject, dll = hooks_for(phoenix, ROOT)
-    repair((inject, dll))
-    for f in (inject, dll):
+    for f in (inject, dll):  # before the repair, which would put back what an antivirus took and say nothing
         if not f.exists():
             raise Broken(MISSING.format(f))
+    repair((inject, dll))
     start_proxy()
     if drop_replaced(name):
         if show(UPDATED, 0x124) == 6:  # yes/no, question mark; No is the default, for someone who is typing
@@ -602,16 +680,18 @@ def open_phoenix(phoenix, name):
     env = dict(os.environ, ONCORD_PORT=str(PORT), ONCORD_CA=str(ca_bundle()))
     if "ONCORD_PORT" not in os.environ:
         env["ONCORD_PORT_AUTO"] = "1"
-    started = start(
-        [str(inject), str(dll), str(phoenix)] + sys.argv[1:], env=env, creationflags=subprocess.CREATE_NO_WINDOW
-    )
+    started = start([str(inject), str(dll), str(phoenix)] + sys.argv[1:], env=env)
     # Discord's updater can put its own shortcuts back. After Discord is starting, so this never slows it down.
     try:
         launcher_module().refresh()
     except Exception:
         pass
-    if started.wait() == 1:  # it said why (windows/inject.c)
+    code = started.wait()
+    if code == 1 and inject.exists():  # it said why (windows/inject.c)
         open_without_oncord(phoenix, name)
+    elif code and not discord_with_oncord(name):  # an antivirus ended it
+        sure = end_child(started, name)  # the Discord it had started but not let run yet
+        raise Broken(BLOCKED.format(inject.name) + ("" if sure else LEFT_OPEN))
 
 
 if __name__ == "__main__":

@@ -318,8 +318,7 @@ def _is_ours_run(value):
 
 def oncord_exe():
     if getattr(sys, "frozen", False):
-        here = Path(sys.executable).resolve().parent
-        return (here.parent if here.name == "proxy" else here) / "oncord.exe"  # the proxy runs from proxy\
+        return Path(sys.executable).resolve().parent / "oncord.exe"
     return ROOT / "oncord.exe"
 
 

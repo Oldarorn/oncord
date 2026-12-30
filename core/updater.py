@@ -29,9 +29,7 @@ CHECK_EVERY = 6 * 3600
 SOON = 600  # seconds between two checks nobody asked for
 
 FROZEN = getattr(sys, "frozen", False)
-# on Windows the proxy runs from the install folder's proxy\ subfolder
-_EXE_DIR = Path(sys.executable).resolve().parent
-ROOT = (_EXE_DIR.parent if _EXE_DIR.name == "proxy" else _EXE_DIR) if FROZEN else Path(__file__).resolve().parent.parent
+ROOT = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent.parent
 BUNDLE = Path(getattr(sys, "_MEIPASS", ROOT))  # holds VERSION in a PyInstaller build
 
 DATA = paths.program_data_dir()

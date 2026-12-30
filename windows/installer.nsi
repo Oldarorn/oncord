@@ -5,7 +5,7 @@ Name "oncord"
 !ifndef VERSION
   !define VERSION "0.0.0"
 !endif
-; for Windows on ARM: makensis /DOUTFILE=oncord-setup-arm64.exe with the ARM64 proxy in proxy\. Both
+; for Windows on ARM: makensis /DOUTFILE=oncord-setup-arm64.exe with the ARM64 programs. Both
 ; carry both hook pairs.
 !ifndef OUTFILE
   !define OUTFILE "oncord-setup.exe"
@@ -15,6 +15,19 @@ InstallDir "$LOCALAPPDATA\oncord\app"
 InstallDirRegKey HKCU "Software\oncord" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
+
+; what Windows shows in Properties > Details, also of uninstall.exe. NUMBERS: four of them, 0.2.9.0
+!ifndef NUMBERS
+  !define NUMBERS "0.0.0.0"
+!endif
+VIProductVersion "${NUMBERS}"
+VIAddVersionKey "ProductName" "oncord"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "oncord setup"
+VIAddVersionKey "CompanyName" "orqz"
+VIAddVersionKey "LegalCopyright" "GNU GPL, version 3 or later"
+VIAddVersionKey "Comments" "https://github.com/orqz/oncord"
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
@@ -73,6 +86,7 @@ Var Failed
 !macro EachFile STEP
   !insertmacro ${STEP} "VERSION"
   !insertmacro ${STEP} "oncord.exe"
+  !insertmacro ${STEP} "oncord-proxy.exe"
   !insertmacro ${STEP} "oncord-inject.exe"
   !insertmacro ${STEP} "oncord.dll"
   !insertmacro ${STEP} "oncord-inject-arm64.exe"
@@ -85,7 +99,7 @@ Function Relaunch
   ClearErrors
   ${GetOptions} $R0 "/RELAUNCH" $R1
   ; The launcher that started us is a PyInstaller program too and has exited. With its settings
-  ; oncord.exe looks for its deleted temp folder: "Failed to load Python DLL".
+  ; oncord.exe looks for its deleted temp folder (up to v0.2.9): "Failed to load Python DLL".
   ${IfNot} ${Errors}
     System::Call 'kernel32::SetEnvironmentVariable(t "PYINSTALLER_RESET_ENVIRONMENT", t "1")'
     Exec '"$INSTDIR\oncord.exe"'
@@ -111,6 +125,7 @@ Section "oncord" SecMain
     ClearErrors
     File /r "proxy"
     File "oncord.exe"
+    File "oncord-proxy.exe"
     File "oncord-inject.exe"
     File "oncord.dll"
     File "oncord-inject-arm64.exe"
@@ -128,14 +143,13 @@ Section "oncord" SecMain
     ${EndIf}
     ReadEnvStr $R9 ONCORD_NO_DIALOG
     ${If} $R9 == ""   ; also in a silent update
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_TOPMOST "oncord couldn't be updated: Windows didn't let it replace its files.$\r$\n$\r$\nQuit Discord (right-click its tray icon, Quit Discord), then click Retry. Cancel keeps the version you have." IDRETRY install_again
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION|MB_TOPMOST "oncord couldn't be updated: Windows didn't let it replace its files.$\r$\n$\r$\nQuit Discord (right-click its tray icon, Quit Discord), then click Retry. If that doesn't help, your antivirus may be blocking a file. Cancel keeps the version you have." IDRETRY install_again
     ${EndIf}
     Call Relaunch
     Abort
   ${EndIf}
   !insertmacro EachFile DropOld
   RMDir /r "$INSTDIR\proxy.$Old.old"
-  Delete "$INSTDIR\oncord-proxy.exe"   ; the one-file proxy, up to v0.1.5
   File "app.ico"
   WriteRegStr HKCU "Software\oncord" "InstallDir" "$INSTDIR"
   CreateShortcut "$SMPROGRAMS\oncord.lnk" "$INSTDIR\oncord.exe" "" "$INSTDIR\app.ico"
@@ -195,10 +209,10 @@ Section "Uninstall"
   nsExec::ExecToLog '"$INSTDIR\oncord.exe" uninject'
   Delete "$INSTDIR\VERSION"
   Delete "$INSTDIR\oncord.exe"
-  Delete "$INSTDIR\oncord-proxy.exe"
-  RMDir /r "$INSTDIR\proxy"
   StrCpy $R9 0
-  ${Do}   ; a Discord that is just closing: at most 5 s
+  ${Do}   ; a Discord or a proxy that is just closing: at most 5 s
+    Delete "$INSTDIR\oncord-proxy.exe"
+    RMDir /r "$INSTDIR\proxy"
     Delete "$INSTDIR\oncord-inject.exe"
     Delete "$INSTDIR\oncord.dll"
     Delete "$INSTDIR\oncord-inject-arm64.exe"
@@ -206,6 +220,7 @@ Section "Uninstall"
     Delete "$INSTDIR\oncord*.old"
     ${IfNot} ${FileExists} "$INSTDIR\oncord*.dll"
     ${AndIfNot} ${FileExists} "$INSTDIR\oncord*.old"
+    ${AndIfNot} ${FileExists} "$INSTDIR\proxy\*.*"
       ${ExitDo}
     ${EndIf}
     IntOp $R9 $R9 + 1

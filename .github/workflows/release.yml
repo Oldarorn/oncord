@@ -150,7 +150,7 @@ jobs:
         run: |
           python - <<'PY'
           import struct
-          for f in ("dist/proxy/oncord-proxy.exe", "dist/oncord.exe"):
+          for f in ("dist/oncord-proxy.exe", "dist/oncord.exe"):
               b = open(f, "rb").read(4096)
               pe = struct.unpack_from("<I", b, 0x3c)[0]
               m = struct.unpack_from("<H", b, pe + 4)[0]
@@ -163,6 +163,7 @@ jobs:
           path: |
             dist/proxy
             dist/oncord.exe
+            dist/oncord-proxy.exe
 
   windows:
     needs: [linux, windows-arm64]
@@ -199,7 +200,7 @@ jobs:
           copy ..\windows\app.ico app.ico
           copy ..\VERSION VERSION
           $version = (Get-Content ..\VERSION).Trim()
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DVERSION=$version" installer.nsi
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DVERSION=$version" "/DNUMBERS=$($version.Split('-')[0]).0" installer.nsi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           copy oncord-setup.exe ..\
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -212,10 +213,10 @@ jobs:
           New-Item -ItemType Directory dist-arm64-setup | Out-Null
           Copy-Item -Recurse dist-arm64\proxy dist-arm64-setup\proxy
           cd dist-arm64-setup
-          copy ..\dist-arm64\oncord.exe .
+          copy ..\dist-arm64\oncord*.exe .
           foreach ($f in "installer.nsi", "oncord.dll", "oncord-inject.exe", "oncord-arm64.dll", "oncord-inject-arm64.exe", "app.ico", "VERSION") { copy ..\dist\$f . }
           $version = (Get-Content VERSION).Trim()
-          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DVERSION=$version" "/DOUTFILE=oncord-setup-arm64.exe" installer.nsi
+          & "C:\Program Files (x86)\NSIS\makensis.exe" "/DVERSION=$version" "/DNUMBERS=$($version.Split('-')[0]).0" "/DOUTFILE=oncord-setup-arm64.exe" installer.nsi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           copy oncord-setup-arm64.exe ..\
       - name: Install and uninstall it
@@ -339,7 +340,9 @@ jobs:
         run: |
           python tools/ci/licences.py licences
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          pyinstaller --paths core --onefile --windowed --name oncord-installer --icon windows/app.ico --add-data "licences;licences" --add-data "assets/icon-256.png;assets" --add-data "assets/logo.svg;assets" --add-data "installer/ui.html;installer" --add-data "VERSION;." installer/oncord_installer.py
+          python windows/version_info.py oncord-installer.exe build/version.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pyinstaller --paths core --onefile --windowed --name oncord-installer --version-file build/version.txt --icon windows/app.ico --add-data "licences;licences" --add-data "assets/icon-256.png;assets" --add-data "assets/logo.svg;assets" --add-data "installer/ui.html;installer" --add-data "VERSION;." installer/oncord_installer.py
           move dist\oncord-installer.exe .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

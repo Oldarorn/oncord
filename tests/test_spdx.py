@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TAG = "SPDX-License-Identifier: GPL-3.0-or-later"
-SOURCE_EXT = {".py", ".c", ".h", ".sh", ".ps1", ".nsi"}
+SOURCE_EXT = {".py", ".c", ".h", ".sh", ".ps1", ".nsi", ".rc", ".spec"}
 SOURCE_NAMES = {"Makefile", "oncord", "plugins.list"}
 
 

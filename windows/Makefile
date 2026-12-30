@@ -54,16 +54,35 @@ LIBS_DLL = -L$(LIBDIR) -lws2_32 -lcrypt32 -lkernel32 -luser32
 LIBS_EXE = -L$(LIBDIR) -lshell32 -lkernel32 -luser32
 endif
 
+# oncord's own number is in the DLL. The injector has one of its own, for when inject.c changes.
+VERSION = $(shell cat ../VERSION)
+INJECT_VERSION = 1.0.0
+comma = ,
+numbers = $(subst .,$(comma),$(firstword $(subst -, ,$(1)))),0
+ifeq ($(findstring mingw,$(CC)),mingw)
+WINDRES = $(patsubst %gcc,%windres,$(patsubst %clang,%windres,$(CC)))
+else
+WINDRES = llvm-windres --target=$(ARCH)-w64-mingw32
+endif
+DLL_RES = version-dll$(SUFFIX).o
+INJECT_RES = version-inject$(SUFFIX).o
+
 all: $(DLL) $(INJECT)
 
+$(DLL_RES): version.rc ../VERSION
+	$(WINDRES) -DDLL -DNUMBERS=$(call numbers,$(VERSION)) -DVERSION=$(VERSION) -DNAME=$(DLL) $< $@
+
+$(INJECT_RES): version.rc inject.manifest
+	$(WINDRES) -DNUMBERS=$(call numbers,$(INJECT_VERSION)) -DVERSION=$(INJECT_VERSION) -DNAME=$(INJECT) $< $@
+
 NATIVE = ../preload/oncord_native.c native_libc.c
-$(DLL): oncord_win.c $(if $(TEST_HOOKS),test_hooks.h) $(NATIVE) native_libc.h native_builds.h native_prints.h native_prints_canary.h native_win.h $(wildcard ../preload/core/* ../preload/ui/* ../preload/native/* ../plugins/*/native.*) $(IMPLIBS)
-	$(CC) $(CFLAGS) $(TEST_DEF) $(DLLFLAGS) -o $@ oncord_win.c $(NATIVE) $(LIBS_DLL)
+$(DLL): oncord_win.c $(if $(TEST_HOOKS),test_hooks.h) $(NATIVE) native_libc.h native_builds.h native_prints.h native_prints_canary.h native_win.h $(wildcard ../preload/core/* ../preload/ui/* ../preload/native/* ../plugins/*/native.*) $(DLL_RES) $(IMPLIBS)
+	$(CC) $(CFLAGS) $(TEST_DEF) $(DLLFLAGS) -o $@ oncord_win.c $(NATIVE) $(DLL_RES) $(LIBS_DLL)
 
 # Without the time in it, the same source gives the same file: an antivirus maker that has cleared it once knows the
 # one in the next release too.
-$(INJECT): inject.c $(IMPLIBS)
-	$(CC) $(CFLAGS) $(EXEFLAGS) -Wl,--no-insert-timestamp -o $@ $< $(LIBS_EXE)
+$(INJECT): inject.c $(INJECT_RES) $(IMPLIBS)
+	$(CC) $(CFLAGS) $(EXEFLAGS) -Wl,--no-insert-timestamp -o $@ $< $(INJECT_RES) $(LIBS_EXE)
 
 # ARM64 import libraries from Wine's x86-64 ones, minus Wine's runtime helpers (__chkstk...): real
 # Windows DLLs don't export them, so a link must fail here as it does in CI
@@ -73,4 +92,4 @@ lib-arm64/lib%.a: $(WINE_LIB)/lib%.a
 	llvm-dlltool -m arm64 -d lib-arm64/$*.def -l $@
 
 clean:
-	rm -rf oncord.dll oncord-test.dll oncord-test-arm64.dll oncord-inject.exe oncord-arm64.dll oncord-inject-arm64.exe lib-arm64 *.lib *.a
+	rm -rf oncord.dll oncord-test.dll oncord-test-arm64.dll oncord-inject.exe oncord-arm64.dll oncord-inject-arm64.exe lib-arm64 *.lib *.a *.o

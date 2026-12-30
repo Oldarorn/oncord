@@ -347,8 +347,8 @@ win.subprocess = type(
 win.tasklist = lambda *args: set()  # Windows doesn't say what runs
 win.DATA, win.CONFDIR, win.PORT = tmp / "win", tmp / "win" / "mitmproxy", port
 win.ROOT = tmp / "winroot"
-(win.ROOT / "proxy").mkdir(parents=True)
-(win.ROOT / "proxy" / "oncord-proxy.exe").write_text("")
+win.ROOT.mkdir(parents=True)
+(win.ROOT / "oncord-proxy.exe").write_text("")
 # the port opens before the addon has written native-state.txt
 os.environ["XDG_CONFIG_HOME"] = str(tmp / "wincfg")
 ready = tmp / "wincfg" / "oncord" / "native-ready"
@@ -373,7 +373,7 @@ win.DATA.mkdir()
 win.port_open = win_port
 win.time = type("T", (), {"sleep": staticmethod(win_sleep)})
 win.start_proxy()
-assert started == [[str(win.ROOT / "proxy" / "oncord-proxy.exe"), *options(win.CONFDIR, port)]]
+assert started == [[str(win.ROOT / "oncord-proxy.exe"), *options(win.CONFDIR, port)]]
 assert (win.DATA / "proxy.log").stat().st_size == 0 and (win.DATA / "proxy.log.1").exists()
 assert waits == [False] * 3 and polls == [True, True], (waits, polls)
 started.clear()

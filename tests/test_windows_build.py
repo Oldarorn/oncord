@@ -2,14 +2,14 @@
 """The Windows parts that can be checked anywhere: oncord-inject.exe's command line (windows/inject.c), and that the
 hooks for a second, test Phoenix are only in oncord-test.dll."""
 
-import pathlib
 import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tests"))
+ROOT = Path(__file__).resolve().parent.parent
+sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "core")]
 from native_c import defines, function, run
 
 INJECT = (ROOT / "windows" / "inject.c").read_text(encoding="utf-8")
@@ -61,8 +61,8 @@ def test_command_line():
 def test_what_the_launcher_loads_by_name():
     """PyInstaller only packs what it is told about these, so oncord.exe wouldn't start without the rest."""
     used = set(re.findall(r'core_module\("(\w+)"\)', (ROOT / "windows/oncord.py").read_text(encoding="utf-8")))
-    build = (ROOT / "windows/build.ps1").read_text(encoding="utf-8")
-    listed = re.search(r"foreach \(\$name in ([^)]*)\) \{\s*\$launcherHidden", build)[1]
+    build = (ROOT / "windows/oncord.spec").read_text(encoding="utf-8")
+    listed = re.search(r'hiddenimports=(\["launcher".*?\])', build)[1]
     assert used and used <= set(re.findall(r"\w+", listed)), used
     names = ", ".join(sorted(used))
     code = f"import sys; sys.path.insert(0, sys.argv[1]); import {names}; assert 'logs' not in sys.modules"
@@ -82,8 +82,67 @@ def test_no_test_hooks_in_the_release():
         assert hooks == dll.name.startswith("oncord-test"), dll
 
 
+def test_every_build_is_started():
+    """tests/windows/package.ps1 starts both programs, so one that can't start never gets into a release."""
+    build = (ROOT / "windows/build.ps1").read_text(encoding="utf-8")
+    assert re.search(r"tests\\windows\\package\.ps1 dist\nif \(\$LASTEXITCODE\) \{ exit \$LASTEXITCODE \}\s*$", build)
+    workflows = [f.read_text(encoding="utf-8") for f in (ROOT / ".github/workflows").glob("*.yml")]
+    assert sum(text.count("windows\\build.ps1") for text in workflows) == 4 and not any(
+        "oncord.spec" in t for t in workflows
+    )
+    package = (ROOT / "tests/windows/package.ps1").read_text(encoding="utf-8")
+    assert 'Start-It "oncord.exe"' in package and 'Start-It "oncord-proxy.exe"' in package
+
+
+def test_programs_say_what_they_are():
+    """Properties > Details. tests/windows/package.ps1 reads it back from the built programs."""
+    sys.path.insert(0, str(ROOT / "windows"))
+    import version_info
+
+    assert version_info.numbers("0.2.9-beta.1") == (0, 2, 9, 0) and version_info.numbers("1.2") == (1, 2, 0, 0)
+    for program in version_info.PROGRAMS:
+        text = version_info.text(program, "0.2.9-beta.1")
+        compile(text, program, "eval")
+        for said in (program, "orqz", "https://github.com/orqz/oncord", "0.2.9-beta.1"):
+            assert repr(said) in text, (program, said)
+    setup = (ROOT / "windows/installer.nsi").read_text(encoding="utf-8")
+    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "VIProductVersion" in setup and setup.count("VIAddVersionKey") == 7
+    assert release.count('"/DVERSION=$version" "/DNUMBERS=') == release.count("makensis.exe") == 2
+    assert "version_info.py oncord-installer.exe" in release and "--version-file" in release
+    assert 'level="asInvoker"' in (ROOT / "windows/inject.manifest").read_text(encoding="utf-8")
+    for hook in [*(ROOT / "windows").glob("oncord*.dll"), *(ROOT / "windows").glob("oncord-inject*.exe")]:
+        assert hook.suffix == ".dll" or b'level="asInvoker"' in hook.read_bytes(), hook
+        assert "https://github.com/orqz/oncord".encode("utf-16-le") in hook.read_bytes(), hook
+
+
+def test_nothing_unused_in_the_package():
+    """WinDivert is a network driver, and only modes of mitmproxy that oncord never uses need it."""
+    spec = (ROOT / "windows/oncord.spec").read_text(encoding="utf-8")
+    assert "excludes=" not in spec and "upx=True" not in spec  # the packages stay, or the proxy doesn't start
+    names = {}
+    part = spec[spec.index("def needed") : spec.index("def program")]
+    exec(compile(part, "oncord.spec", "exec"), {"Path": Path}, names)
+    for path, kept in (
+        ("pydivert\\windivert_dll\\WinDivert64.dll", False),
+        ("pydivert/windivert_dll/WinDivert64.sys", False),
+        ("mitmproxy_windows/windows-redirector.exe", False),
+        ("mitmproxy_rs/mitmproxy_rs.pyd", True),
+        ("plugins/no_track/test.py", False),
+        ("plugins/no_track/plugin.py", True),
+        ("python314.dll", True),
+    ):
+        assert names["needed"]((path, "", "DATA")) == kept, path
+    from proxy_args import mitmdump_args
+
+    assert "reverse:https://discord.com@1" in mitmdump_args("c", 1)
+
+
 if __name__ == "__main__":
     test_command_line()
     test_what_the_launcher_loads_by_name()
     test_no_test_hooks_in_the_release()
+    test_every_build_is_started()
+    test_programs_say_what_they_are()
+    test_nothing_unused_in_the_package()
     print("windows build ok")

@@ -13,6 +13,7 @@ windows/lib-arm64/
 build/
 dist/
 *.spec
+!windows/oncord.spec
 
 # Build leftovers
 *.so.tmp
